@@ -12,16 +12,16 @@ from .models import BusinessProfile, UserProfile
 from .serializers import BusinessProfileSerializer, EditableProfileSerializer
 
 
-def _account_type(user_id):
+def _account_type(user):
     """The authoritative account type lives on UserProfile, not BetterAuthUser."""
-    return UserProfile.objects.filter(user_id=user_id).values_list("user_type", flat=True).first()
+    return UserProfile.for_user(user).user_type
 
 
 @api_view(["GET", "POST"])
 @authentication_classes([BearerTokenAuthentication])
 @permission_classes([IsAuthenticated])
 def businesses(request):
-    account_type = _account_type(request.user.id)
+    account_type = _account_type(request.user)
 
     if request.method == "GET":
         if account_type != "VENUE":
@@ -91,7 +91,7 @@ def business_detail(request, business_id):
     is_owner = business.user_id == request.user.id
 
     if request.method == "GET":
-        if not is_owner and _account_type(request.user.id) != "VENUE":
+        if not is_owner and _account_type(request.user) != "VENUE":
             return Response(
                 {"error": "You do not have access to this listing."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -120,14 +120,7 @@ def business_detail(request, business_id):
 @authentication_classes([BearerTokenAuthentication])
 @permission_classes([IsAuthenticated])
 def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inherent
-    profile = (
-        UserProfile.objects.filter(user_id=request.user.id)
-        .select_related("user")
-        .prefetch_related("tags")
-        .first()
-    )
-    if profile is None:
-        return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
+    profile = UserProfile.for_user(request.user)
 
     if request.method == "PATCH":
         data = request.data

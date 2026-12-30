@@ -151,6 +151,17 @@ class UserProfile(models.Model):
     def __str__(self):
         return f"{self.user.email}'s Profile"
 
+    @classmethod
+    def for_user(cls, user):
+        """Return the account's profile, creating it if sign-up failed to.
+
+        The signup hook in auth.ts swallows a failed insert, so an account can
+        exist with no profile row. The type comes from what they picked then.
+        """
+        chosen = user.user_type if user.user_type in cls.UserType.values else cls.UserType.LOCAL
+        profile, _ = cls.objects.get_or_create(user=user, defaults={"user_type": chosen})
+        return profile
+
 
 class BusinessProfile(models.Model):
     user = models.OneToOneField(

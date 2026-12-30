@@ -22,6 +22,28 @@ class MeEndpointTest(TestCase):
             "/auth/me", body, content_type="application/json", headers={"Authorization": "Bearer x"}
         )
 
+    def test_account_without_a_profile_gets_one_with_the_digest_off(self):
+        UserProfile.objects.all().delete()
+        body = self.client.get("/auth/me", headers={"Authorization": "Bearer x"}).json()
+        self.assertEqual((body["user_type"], body["email_preference"]), ("LOCAL", "NEVER"))
+        self.assertEqual(UserProfile.objects.get(user=self.user).email_preference, "NEVER")
+        self.assertFalse(NewsletterSubscriber.objects.exists())
+
+    def test_account_without_a_profile_can_turn_the_digest_on(self):
+        UserProfile.objects.all().delete()
+        self.assertEqual(self._patch(email_preference="weekly").status_code, 200)
+        self.assertEqual(
+            NewsletterSubscriber.objects.get(email=self.user.email).frequency, "WEEKLY"
+        )
+
+    def test_created_profile_keeps_a_known_account_type_only(self):
+        for stored, expected in (("VENUE", "VENUE"), ("ADMIN", "LOCAL")):
+            with self.subTest(stored=stored):
+                user = make_user()
+                UserProfile.objects.filter(user=user).delete()
+                user.user_type = stored
+                self.assertEqual(UserProfile.for_user(user).user_type, expected)
+
     def test_get_returns_the_full_profile(self):
         NewsletterSubscriber.objects.create(email=self.user.email, frequency="WEEKLY")
         body = self.client.get("/auth/me", headers={"Authorization": "Bearer x"}).json()

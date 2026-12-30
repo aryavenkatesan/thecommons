@@ -276,7 +276,7 @@ See [docs/redis-celery-handoff.md](docs/redis-celery-handoff.md).
 **"Picked for you"** (`newsletter/personalization.py`) opens the digest with up to five events matched to what a signed-in reader opened, clicked or filtered on the site; everything else follows below, so personalization never hides an event. With fewer than three opens it uses the profile's `primary_city`; with neither, or with no account, the digest is unchanged. Rules to keep when changing it:
 - **Never store which events someone opened.** `InterestScore` holds only decaying totals per town/tag/venue. `/privacy-policy` promises this; change both together or neither.
 - Record only for active digest subscribers with `UserProfile.personalize_digest` on. Switching it off erases the scores; scores untouched for 90 days are purged by `fan_out_weekly_digest`.
-- New `UserProfile` columns need a `db_default`: the signup hook in `theCommonsWeb/src/lib/auth.ts` inserts the row with raw SQL and swallows errors, so a missing default silently creates accounts with no profile.
+- New `UserProfile` columns need a `db_default`: the signup hook in `theCommonsWeb/src/lib/auth.ts` inserts the row with raw SQL and swallows errors, so a missing default silently creates accounts with no profile. `UserProfile.for_user` creates the missing row on their first profile request, but the default is still required.
 
 ---
 

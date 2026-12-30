@@ -150,7 +150,8 @@ export const auth = betterAuth({
                     // leave a `user` with no way to sign in. ON CONFLICT DO NOTHING
                     // guards duplicate mirror rows; the try/catch guards everything
                     // else (schema/column drift, etc). A user may transiently exist
-                    // without an events_userprofile row until backfilled — acceptable.
+                    // without an events_userprofile row; Django creates it on their first
+                    // profile request (UserProfile.for_user).
                     // NB: `events_userprofile` is correct despite UserProfile now living
                     // in the `accounts` app — suite 41 moved it with SeparateDatabaseAndState
                     // (state-only), so backendServer/accounts/models.py:143-144 still pins

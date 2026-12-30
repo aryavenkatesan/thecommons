@@ -327,9 +327,7 @@ def get_my_events(request):
 @authentication_classes([BearerTokenAuthentication])
 @permission_classes([IsAuthenticated])
 def get_my_profile(request):
-    profile = UserProfile.objects.filter(user_id=request.user.id).select_related("user").first()
-    if profile is None:
-        return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
+    profile = UserProfile.for_user(request.user)
     return Response(
         {
             "id": profile.user.id,
