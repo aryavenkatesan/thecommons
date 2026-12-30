@@ -3,6 +3,7 @@ import { FILTER_TAGS } from '../../constants/tags';
 import { Badge } from '../ui/Badge';
 import { Link } from '../ui/Link';
 import type { FrontendEvent, TownOption } from '../../models/eventsModels';
+import { EventDate, EventTime } from './EventWhen';
 
 export function VerifiedStamp() {
     return (
@@ -14,15 +15,6 @@ export function VerifiedStamp() {
             ✦ Verified
         </span>
     );
-}
-
-function formatFullDate(date: Date): string {
-    return date.toLocaleDateString('en-US', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-    });
 }
 
 interface EventDetailContentProps {
@@ -64,11 +56,11 @@ export function EventDetailContent({ event, towns = [] }: EventDetailContentProp
                     </div>
                     <div>
                         <p className="text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">Date</p>
-                        <p className="font-bold">{formatFullDate(event.date)}</p>
+                        <p className="font-bold"><EventDate date={event.date} format="full" /></p>
                     </div>
                     <div>
                         <p className="text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">Time</p>
-                        <p className="font-bold">{event.time}</p>
+                        <p className="font-bold"><EventTime date={event.date} /></p>
                     </div>
                     {townName && (
                         <div>

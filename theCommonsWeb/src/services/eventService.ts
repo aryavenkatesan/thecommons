@@ -26,12 +26,6 @@ const httpError = async (method: string, url: string, response: Response): Promi
 const transformBackendEvent = (backendEvent: BackendEvent): FrontendEvent => {
     const dateObj = new Date(backendEvent.date);
 
-    // Format time 
-    const timeString = dateObj.toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit'
-    });
-
     // Format price
     const priceVal = backendEvent.price == null ? null : parseFloat(backendEvent.price);
     const priceString =
@@ -47,7 +41,6 @@ const transformBackendEvent = (backendEvent: BackendEvent): FrontendEvent => {
         description: backendEvent.description,
         tags: backendEvent.tag_names || [],
         date: dateObj,
-        time: timeString,
         price: priceString,
         link: backendEvent.link || '',
         photo: backendEvent.photo,

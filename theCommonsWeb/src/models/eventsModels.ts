@@ -32,7 +32,6 @@ export interface FrontendEvent {
     title: string;
     venue: string;
     date: Date;
-    time: string;
     description: string;
     tags: string[];
     town: string;
