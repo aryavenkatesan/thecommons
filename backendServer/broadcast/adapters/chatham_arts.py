@@ -30,7 +30,9 @@ def _category(ev) -> str:
 
 def _phone(ev) -> str:
     """The form's input mask blanks anything but (999) 999-9999."""
-    digits = re.sub(r"\D", "", ev.contact_phone)[-10:]
+    digits = re.sub(r"\D", "", ev.contact_phone)
+    if len(digits) == 11 and digits.startswith("1"):
+        digits = digits[1:]
     return f"({digits[:3]}) {digits[3:6]}-{digits[6:]}" if len(digits) == 10 else ""
 
 
@@ -66,9 +68,7 @@ _PLAIN_FIELDS = [
     RecipeField(
         "#input_72_2", "textarea", lambda ev: ev.description, required=True, label="Description"
     ),
-    RecipeField(
-        "#input_72_15", "text", lambda ev: "Free" if ev.is_free else ev.price, label="Cost"
-    ),
+    RecipeField("#input_72_15", "text", lambda ev: "0" if ev.is_free else ev.price, label="Cost"),
     RecipeField(
         "#input_72_14", "text", lambda ev: ev.event_url or ev.ticket_url, label="Event website"
     ),

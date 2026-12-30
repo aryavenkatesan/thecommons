@@ -200,7 +200,9 @@ class ChathamArtsRecipeTest(SimpleTestCase):
         self.assertEqual(fields["Organizer phone"]["value"], "(919) 555-0100")
         self.assertEqual(fields["State"]["value"], "North Carolina")
         self.assertEqual(fields["City"]["value"], "Pittsboro")
-        self.assertNotIn("Organizer phone", self._fields(contact_phone="555-0100"))
+        for unusable in ("555-0100", "919-555-0100 x12"):
+            self.assertNotIn("Organizer phone", self._fields(contact_phone=unusable))
+        self.assertEqual(self._fields(is_free=True)["Cost"]["value"], "0")
 
     def test_spam_trap_and_submitter_name_are_never_filled(self):
         recipe = get_adapter("chatham_arts").recipe(_event(categories=["arts"]))

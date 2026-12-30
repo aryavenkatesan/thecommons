@@ -81,7 +81,9 @@
         }
       }
       for (const field of fields) {
-        const handler = HANDLERS[field.type] || HANDLERS.manual_widget;
+        // Nothing to put in a required field: leave it for the person instead.
+        const byHand = field.required && !field.value;
+        const handler = (!byHand && HANDLERS[field.type]) || HANDLERS.manual_widget;
         try {
           await handler(field);
         } catch (e) {
@@ -389,6 +391,7 @@
 
     fileHintFallback(el);
     showImageErrorBanner();
+    throw new Error("the image could not be uploaded");
   }
 
   // Plausible image extensions only — a Drive/Dropbox "share" URL basename
@@ -538,11 +541,11 @@
       candidates.push(opt);
     }
     const ranked = rankedVenueMatch(candidates, field.value, (opt) => opt.textContent);
-    const chosen = ranked ? ranked.opt : create || options[0];
+    const chosen = ranked ? ranked.opt : create;
     if (ranked) {
       venueMatchNotes.push({ field: field.label || field.selector, matched: ranked.rawLabel });
     }
-    if (!chosen) throw new Error("the search list had no choices");
+    if (!chosen) throw new Error("no match in the list, and no way to add one");
     chosen.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   }
 
@@ -718,7 +721,7 @@
         setNativeValue(input, "");
         await sleep(150);
       } catch (_) {
-        // Never throw out of the term loop — skip and continue.
+        unmatchedTerms.push({ field: fieldName(field), term });
       }
     }
   }
