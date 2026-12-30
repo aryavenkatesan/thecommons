@@ -1,0 +1,15 @@
+# Devin's machine setup. Docs: https://docs.devin.ai/onboard-devin/environment/blueprints
+# No secrets are needed: QA runs on a local database with made-up data.
+maintenance:
+  - name: Install dependencies
+    run: scripts/qa-setup.sh
+
+knowledge:
+  - name: qa
+    contents: |
+      To test anything, follow .agents/skills/commons-qa/SKILL.md.
+      Start every app:  scripts/qa-stack.sh up      Stop: scripts/qa-stack.sh down
+  - name: safety
+    contents: |
+      Never submit an event form on a third-party calendar site, and never use
+      thecommons.town (production) for testing. Never merge to main: it deploys.
