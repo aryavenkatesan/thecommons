@@ -90,6 +90,15 @@
     margin: 0;
     color: #1a1a1a;
   }
+  .pick-reason {
+    font-size: 12px;
+    font-style: italic;
+    color: #555555;
+    margin: 0;
+  }
+  .pick-reason a {
+    color: #555555;
+  }
   .no-events {
     font-style: italic;
     color: #555555;
@@ -119,29 +128,25 @@
     </div>
   </div>
 
+  {% if picks %}
+  <p class="section-heading">Picked for you</p>
+    {% for event in picks %}
+    {% include "email/_event_block.html" %}
+    {% endfor %}
+  <p class="pick-reason">
+    {% if pick_reason == 'activity' %}Based on what you&rsquo;ve looked at on The Commons.{% else %}Based on the town in your profile.{% endif %}
+    <a href="{{ site_url }}/profile#digest">Change or turn this off</a>
+  </p>
+  <hr class="section-rule">
+  {% endif %}
+
   <p class="section-heading">
-    {% if frequency == 'WEEKLY' %}Events this week{% else %}Events this month{% endif %}
+    {% if picks %}More events{% else %}Events{% endif %} this {% if frequency == 'WEEKLY' %}week{% else %}month{% endif %}
   </p>
 
   {% if events %}
     {% for event in events %}
-    <div class="event-block">
-      <p class="event-date">{{ event.date|date:"l, F j" }} &middot; {{ event.date|time:"g:i A" }}</p>
-      <p class="event-title">
-        {% if event.link %}
-          <a href="{{ event.link }}">{{ event.title }}</a>
-        {% else %}
-          {{ event.title }}
-        {% endif %}
-      </p>
-      <p class="event-meta">
-        {{ event.venue }}{% if event.town %} &middot; {{ event.town.name }}{% endif %}
-        {% if event.price %} &middot; ${{ event.price }}{% endif %}
-      </p>
-      {% if event.description %}
-      <p class="event-description">{{ event.description|truncatewords:35 }}</p>
-      {% endif %}
-    </div>
+    {% include "email/_event_block.html" %}
     {% endfor %}
   {% else %}
     <p class="no-events">No upcoming events found for this period.</p>

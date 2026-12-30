@@ -29,7 +29,7 @@ export default function PrivacyPolicyPage() {
           Privacy Policy
         </h1>
         <p className="text-sm italic text-[var(--color-text-muted)]">
-          Last updated: June 23, 2026
+          Last updated: December 30, 2026
         </p>
       </header>
 
@@ -47,6 +47,18 @@ export default function PrivacyPolicyPage() {
           do not sell your information, serve ads, or share your data with third
           parties except as required to operate the site (e.g., our hosting
           provider).
+        </p>
+        <p className="leading-relaxed mb-4">
+          If you are signed in and subscribed to our email digest, we use the
+          events you open, the ticket links you click, and the filters you
+          choose to pick events for your digest. We keep running scores for
+          towns, tags, and venues, not a list of the events you opened. Scores
+          that go unused for 90 days are deleted. You can turn this off on your{' '}
+          <Link href="/profile#digest" className="underline">
+            profile page
+          </Link>
+          , which erases your scores right away. We never record this for
+          visitors who are signed out.
         </p>
         <p className="leading-relaxed">
           We use cookies solely to keep you logged in. We do not use tracking

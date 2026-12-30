@@ -6,6 +6,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from events.email_service import send_email
+from newsletter.personalization import split_picks
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ def manage_url_for(manage_token) -> str:
 
 
 def _build_recipients(frequency: str) -> list[dict]:
-    """Return [{email, tags: set[str], manage_token}] for all active subscribers.
+    """Return [{email, tags: set[str], manage_token, profile_id}] for all active subscribers.
 
     NewsletterSubscriber is the single source of truth for digest recipients —
     every row (anonymous or account-holding) carries a manage_token, so this is
@@ -54,18 +55,20 @@ def _build_recipients(frequency: str) -> list[dict]:
     from accounts.models import UserProfile
     from newsletter.models import NewsletterSubscriber
 
-    profile_tags_by_email = {
-        profile.user.email.lower(): {t.name for t in profile.tags.all()}
+    profiles_by_email = {
+        profile.user.email.lower(): profile
         for profile in UserProfile.objects.select_related("user").prefetch_related("tags")
     }
 
     recipients = []
     for sub in NewsletterSubscriber.objects.filter(frequency=frequency, is_active=True):
+        profile = profiles_by_email.get(sub.email.lower())
         recipients.append(
             {
                 "email": sub.email,
-                "tags": profile_tags_by_email.get(sub.email.lower(), set()),
+                "tags": {t.name for t in profile.tags.all()} if profile else set(),
                 "manage_token": sub.manage_token,
+                "profile_id": profile.pk if profile else None,
             }
         )
     return recipients
@@ -76,6 +79,7 @@ def send_digest(frequency: str) -> dict:
 
     Returns a dict with 'sent' and 'failed' counts.
     """
+    from accounts.models import UserProfile
     from events.models import Event
 
     cutoff, subject = digest_window(frequency)
@@ -104,10 +108,15 @@ def send_digest(frequency: str) -> dict:
         else:
             events = all_events
 
+        profile = UserProfile.objects.filter(pk=recipient["profile_id"]).first()
+        picks, other_events, pick_reason = split_picks(events, profile)
+
         html_body = render_to_string(
             "email/digest.html",
             {
-                "events": events,
+                "picks": picks,
+                "pick_reason": pick_reason,
+                "events": other_events,
                 "frequency": frequency,
                 "subject": subject,
                 "site_url": site_url,

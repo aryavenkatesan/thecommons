@@ -44,7 +44,7 @@ interface ProfileResponse {
     user_type: UserType;
 }
 
-async function fetchJwt(): Promise<string | null> {
+export async function fetchJwt(): Promise<string | null> {
     try {
         const res = await fetch('/api/auth/token', { credentials: 'include' });
         if (!res.ok) return null;

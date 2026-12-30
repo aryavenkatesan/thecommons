@@ -65,6 +65,7 @@ The former embedded auth UI (`AuthFlow`, `google-popup`) was removed when the st
 
 `src/services/` talk to Django over `fetch` at `NEXT_PUBLIC_API_BASE_URL` (default `http://127.0.0.1:8000`):
 - `eventService` — events list/detail/create/staged CRUD; maps `BackendEvent → FrontendEvent`. Create falls back to `NEXT_PUBLIC_THE_COMMONS_API_KEY`.
+- `activityService` (`/newsletter/activity`) — call it through `useRecordActivity`, which skips signed-out visitors, dedupes per page load and never surfaces errors.
 - `profileService` (`/auth/me`) and `businessService` (`/businesses…`) — Bearer JWT; `fetchWithRetry` for Neon cold-starts.
 
 TanStack Query is configured in `src/lib/queryClient.ts` (`staleTime/gcTime: Infinity`, `retry: 1`) and provided by `components/providers/QueryProvider.tsx`. Query keys: `['towns']`, `['categories']`, `['profile', token]`, `['events', …]`, `['myEvents', token]`, `['myBusiness', token]`.

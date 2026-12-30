@@ -140,6 +140,10 @@ class UserProfile(models.Model):
 
     tags = models.ManyToManyField(Tag, related_name="users", blank=True)
 
+    # db_default, not just default: Better Auth's signup hook (theCommonsWeb/src/lib/auth.ts)
+    # INSERTs this row with raw SQL that doesn't name this column.
+    personalize_digest = models.BooleanField(default=True, db_default=True)
+
     class Meta:
         db_table = "events_userprofile"
 

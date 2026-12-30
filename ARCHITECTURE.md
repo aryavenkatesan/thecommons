@@ -55,6 +55,7 @@ moved to `accounts`/`newsletter` respectively (state-only migrations — see bel
 | Model | Key fields | Relationships |
 |-------|-----------|---------------|
 | `NewsletterSubscriber` | `email` (unique), `frequency`, `is_active`, `manage_token` (UUID, unique — unguessable credential for the manage link), `subscribed_at` | — . `db_table="events_newslettersubscriber"` (unchanged) |
+| `InterestScore` | `kind` (TOWN/TAG/VENUE/OPENS), `key`, `score`, `updated_at` | FK→`accounts.UserProfile` (CASCADE); unique per (profile, kind, key) |
 
 There is a deliberate `accounts ↔ newsletter` coupling, not a boundary bug: `accounts.me`
 writes a `NewsletterSubscriber` row (email-preference sync) and
@@ -125,6 +126,7 @@ Notes that apply throughout:
 | Method | Path | Auth | Purpose |
 |--------|------|------|---------|
 | POST | `/newsletter/subscribe` | — | Newsletter signup (`{email, frequency}`); sends a welcome email with a manage link |
+| POST | `/newsletter/activity` | user | Fold one event open / ticket click / filter into the reader's digest interests. Body `{action: open\|ticket, event}` or `{action: filter, town\|tag}`; always 204 for valid input, recorded or not |
 | GET/PATCH | `/newsletter/manage` | — (token) | Manage a subscription via `?token=<manage_token>` — GET returns `{email, frequency, is_active}`; PATCH body `{frequency: WEEKLY\|MONTHLY\|NEVER}` (`NEVER` sets `is_active=false`) |
 
 ### ingestion (`ingestion/urls.py`)
@@ -264,7 +266,12 @@ Secondary-path flow: tier-based auth (Bearer JWT or access code, resolved by `br
 See [docs/redis-celery-handoff.md](docs/redis-celery-handoff.md).
 
 ### Email digests
-`newsletter/email_service.py` wraps **Brevo** (via the generic transport, `events/email_service.py::send_email`) and builds digest HTML from `newsletter/templates/email/`. `NewsletterSubscriber` (`newsletter` app) is the single source of truth for both weekly and monthly digests: `_build_recipients(frequency)` resolves the recipient list (deduped by email) from active subscriber rows — anonymous newsletter subscribers get all events, account holders (`accounts.UserProfile.email_preference`) are tag-filtered — and returns `{email, tags, manage_token}` per recipient. This one resolver backs both the Celery path (`newsletter.tasks.fan_out_weekly_digest` / `fan_out_monthly_digest` queue one `send_one_digest` per recipient) and the synchronous `send_digest`/`send_weekly_digest` management commands in `newsletter/management/commands/` (`send_test_digest` sends a one-off test). Every digest email carries a "Manage preferences / Unsubscribe" link built from the recipient's `manage_token` (`/newsletter/manage?token=`). `events/email_service.py::send_email` remains the generic Brevo wrapper used by non-digest commands — it did not move.
+`newsletter/email_service.py` wraps **Brevo** (via the generic transport, `events/email_service.py::send_email`) and builds digest HTML from `newsletter/templates/email/`. `NewsletterSubscriber` (`newsletter` app) is the single source of truth for both weekly and monthly digests: `_build_recipients(frequency)` resolves the recipient list (deduped by email) from active subscriber rows — anonymous newsletter subscribers get all events, account holders (`accounts.UserProfile.email_preference`) are tag-filtered — and returns `{email, tags, manage_token, profile_id}` per recipient. This one resolver backs both the Celery path (`newsletter.tasks.fan_out_weekly_digest` / `fan_out_monthly_digest` queue one `send_one_digest` per recipient) and the synchronous `send_digest`/`send_weekly_digest` management commands in `newsletter/management/commands/` (`send_test_digest` sends a one-off test). Every digest email carries a "Manage preferences / Unsubscribe" link built from the recipient's `manage_token` (`/newsletter/manage?token=`). `events/email_service.py::send_email` remains the generic Brevo wrapper used by non-digest commands — it did not move.
+
+**"Picked for you"** (`newsletter/personalization.py`) opens the digest with up to five events matched to what a signed-in reader opened, clicked or filtered on the site; everything else follows below, so personalization never hides an event. With fewer than three opens it uses the profile's `primary_city`; with neither, or with no account, the digest is unchanged. Rules to keep when changing it:
+- **Never store which events someone opened.** `InterestScore` holds only decaying totals per town/tag/venue. `/privacy-policy` promises this; change both together or neither.
+- Record only for active digest subscribers with `UserProfile.personalize_digest` on. Switching it off erases the scores; scores untouched for 90 days are purged by `fan_out_weekly_digest`.
+- New `UserProfile` columns need a `db_default`: the signup hook in `theCommonsWeb/src/lib/auth.ts` inserts the row with raw SQL and swallows errors, so a missing default silently creates accounts with no profile.
 
 ---
 

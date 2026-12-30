@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getEvent, getTowns } from '../../../services/eventService';
 import { EventDetailContent, VerifiedStamp } from '../../../components/events/EventDetailContent';
+import { RecordEventOpen } from '../../../components/events/RecordEventOpen';
 
 interface EventPageProps {
     params: Promise<{ uuid: string }>;
@@ -85,6 +86,7 @@ export default async function EventPage({ params }: EventPageProps) {
                 </h1>
             </header>
 
+            <RecordEventOpen eventId={event.id} />
             <EventDetailContent event={event} towns={towns} />
         </main>
     );

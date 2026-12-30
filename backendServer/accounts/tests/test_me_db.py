@@ -34,6 +34,7 @@ class MeEndpointTest(TestCase):
                 "primary_city": "carrboro",
                 "address": "1 Main St",
                 "email_preference": "WEEKLY",
+                "personalize_digest": True,
                 "tags": [],
             },
         )

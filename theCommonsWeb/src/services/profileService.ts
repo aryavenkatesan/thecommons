@@ -15,6 +15,7 @@ export interface UserProfileData extends EditableProfileFields {
     business_name: string;
     user_type: string;
     email_preference: EmailPreference;
+    personalize_digest: boolean;
     tags: string[];
 }
 
@@ -43,7 +44,7 @@ export async function getProfile(token: string): Promise<UserProfileData> {
 
 export async function updateProfile(
     token: string,
-    patch: Partial<EditableProfileFields> & { email_preference?: EmailPreference; tags?: string[]; user_type?: string },
+    patch: Partial<EditableProfileFields> & { email_preference?: EmailPreference; personalize_digest?: boolean; tags?: string[]; user_type?: string },
 ): Promise<UserProfileData> {
     const res = await fetch(`${API_BASE}/auth/me`, {
         method: 'PATCH',

@@ -33,8 +33,9 @@ backendServer/
 │   ├── email_service.py           #   Generic Brevo transport (send_email) — used by non-digest commands
 │   └── management/commands/       #   devserver, seed_dev, healthcheck, delete_user
 ├── newsletter/                    # Subscriptions + digest engine
-│   ├── models.py                  #   NewsletterSubscriber
-│   ├── views.py / urls.py         #   subscribe (/newsletter/subscribe), newsletter_manage (/newsletter/manage)
+│   ├── models.py                  #   NewsletterSubscriber, InterestScore
+│   ├── personalization.py         #   "Picked for you": records site activity, ranks digest events
+│   ├── views.py / urls.py         #   subscribe (/newsletter/subscribe), record_reader_activity (/newsletter/activity), newsletter_manage (/newsletter/manage)
 │   ├── email_service.py           #   _build_recipients, send_digest, digest_window, manage_url_for, send_newsletter_welcome
 │   ├── tasks.py                   #   Celery: send_one_digest, fan_out_weekly_digest, fan_out_monthly_digest
 │   ├── templates/email/           #   Digest + welcome email templates
@@ -96,6 +97,7 @@ Auth: `—` public · `user` Better Auth JWT · `key` `THE_COMMONS_API_KEY` · `
 | Method | Path | Auth | Purpose |
 |--------|------|------|---------|
 | POST | `/newsletter/subscribe` | — | Newsletter signup (welcome email + manage link) |
+| POST | `/newsletter/activity` | user | Record one event open / ticket click / filter for digest personalization |
 | GET/PATCH | `/newsletter/manage` | — (token) | View / change a subscription via `?token=<manage_token>` |
 
 ### ingestion (`ingestion/urls.py`)
