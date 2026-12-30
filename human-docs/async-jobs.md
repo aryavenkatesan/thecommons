@@ -326,11 +326,11 @@ scheduling and caching metadata, not business data:
 | `django_celery_beat_periodictask` (`django_celery_beat`) | `name` (unique, human label like `ingest-events-daily`), `task` (dotted Python path, e.g. `ingestion.tasks.run_ingestion_pipeline`), `crontab` FK, `enabled`, `last_run_at`, `total_run_count` | One row per scheduled job. `task` is a plain string, not a real import reference — nothing breaks at write time if it points at a function that no longer exists; it just fails loudly the next time beat tries to send it. This is exactly why moving a task to a new app requires a *data migration* to repoint this column (§ 2.2), not just moving the Python code. |
 | `django_celery_beat_crontabschedule` (`django_celery_beat`) | `minute`/`hour`/`day_of_week`/`day_of_month`/`month_of_year`, `timezone` | The crontab a `PeriodicTask` points at. `timezone` is stored per-row (`America/New_York` for the ingest/scrape/digest tasks, `UTC` for broadcast orphan recovery) — beat uses `TzAwareCrontab` (see § 5) to honor it. |
 | Redis DB 0 keys (broker/result backend) | Celery-internal — task messages, results | Not meant to be read directly; `redis-cli -n 0 KEYS '*'` works for debugging but there's no app-level schema here worth documenting. |
-| Redis DB 1 keys (`events/cache.py`) | `events:list:version` (an integer, bumped on every `Event`/write); `events:list:v{N}:{sha256-prefix-of-sorted-query-params}` (TTL 60s); `events:towns`, `events:categories` (plain keys, TTL 1h) | The read-endpoint cache. **The version-in-the-key trick exists because Django's stdlib `RedisCache` backend has no `delete_pattern`** — there's no way to invalidate "every cached event-list page" by pattern, so instead every write bumps a version counter and old-version keys just age out via TTL instead of ever being explicitly deleted. `Town`/`Category` writes clear their own plain keys directly instead, since those aren't parameterized by query string. |
+| Redis DB 1 keys (`events/cache.py`) | `events:version` (a random token, replaced on every write); `events:snapshot:{version}` (all published events, TTL 6h); `events:towns` (TTL 6h) | The public read cache. Public pages are answered from it without touching Postgres, because Neon bills for time awake. A write replaces the token, so the next read rebuilds the snapshot; old snapshots age out. See [redis-celery-handoff](../docs/redis-celery-handoff.md#read-endpoint-cache-db-1). |
 
 Invalidation is signal-driven, not task-driven: `events/signals.py`, registered in
-`EventsConfig.ready()`, listens for `post_save`/`post_delete` on `Event`, `Town`, and
-`Category` and calls the corresponding `events/cache.py` invalidation function inline,
+`EventsConfig.ready()`, listens for writes to `Event`, its tags, `Tag`, and `Town`
+and calls the corresponding `events/cache.py` invalidation function inline,
 synchronously, in the request/transaction that made the write — there's no Celery task
 involved in cache invalidation at all.
 
@@ -424,6 +424,11 @@ exactly what happened in the confirmed 2026-07-29 prod incident. Never change a
 staleness/monitoring window that reads `last_run_at` without checking both of these
 settings' current values first — as of this commit they're `6 * 60 * 60` and `1`
 respectively.
+
+**Keep `CELERY_BEAT_SCHEDULER` on `backend.beat:AllTasksScheduler`.** The stock
+`DatabaseScheduler` only loads crontab tasks whose hour is within two hours of now. With the
+six-hour sleep above, a task could come due without being loaded and run late; that is how
+the 18:00 ET weekly digest went out at 19:00 or 20:00 ET.
 
 **`TzAwareCrontab.remaining_estimate()` has a timezone bug that `is_due()` on the same
 class doesn't.** `TzAwareCrontab` (from `django_celery_beat.tzcrontab`, the class every
