@@ -3,7 +3,13 @@ import source from "../../../broadcastExtension/content.js?raw";
 import type { FillAckSummary } from "../hooks/useExtension";
 
 // These run the extension's real content.js against a small page.
-type Field = { selector: string; type: string; value: string; label: string };
+type Field = {
+  selector: string;
+  type: string;
+  value: string;
+  label: string;
+  required?: boolean;
+};
 
 const fill = async (html: string, fields: Field[]): Promise<FillAckSummary> => {
   document.body.innerHTML = html;
@@ -83,6 +89,34 @@ describe("extension fill report", () => {
       { selector: "#t", type: "time", value: "7:00 pm", label: "Start" },
     ]);
     expect(summary.failedFields).toEqual(["Start"]);
+  });
+
+  it("leaves a required field with nothing to put in it for a person", async () => {
+    await fill('<input id="email">', [
+      { selector: "#email", type: "text", value: "", label: "Your email", required: true },
+    ]);
+    expect(banner()).toContain("Left for you: Your email.");
+  });
+
+  it("reports an image that could not be uploaded", async () => {
+    const summary = await fill('<input id="img" type="file">', [
+      { selector: "#img", type: "file", value: "https://example.com/a.jpg", label: "Image" },
+    ]);
+    expect(summary).toMatchObject({ ok: false, imageOk: false, failedFields: ["Image"] });
+  });
+
+  it("does not pick an unrelated entry from a search list", async () => {
+    const clicked = vi.fn();
+    document.body.addEventListener("mouseup", clicked);
+    const summary = await fill(
+      `<select id="venue"></select><div class="select2-dropdown">
+         <input class="select2-search__field"><ul>
+         <li class="select2-results__option">No results found</li></ul></div>`,
+      [{ selector: "#venue", type: "select2", value: "Acme Hall", label: "Venue" }],
+    );
+    document.body.removeEventListener("mouseup", clicked);
+    expect(summary.failedFields).toEqual(["Venue"]);
+    expect(clicked).not.toHaveBeenCalled();
   });
 
   it("lists fields left for a person without calling them failures", async () => {
