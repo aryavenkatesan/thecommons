@@ -30,7 +30,12 @@ CHROMIUM_ARGS = ["--disable-dev-shm-usage"]
 MAX_LIST_PAGES = 40
 _PAGE_PAUSE_MS = 1000
 
-_ITEMS_TEXT_JS = "sel => [...document.querySelectorAll(sel)].map(e => e.textContent).join('')"
+# Which items are showing. Their links, not their text: Visit Raleigh changes the old
+# items' text while the next page loads.
+_ITEM_LINKS_JS = (
+    "sel => [...document.querySelectorAll(sel)]"
+    ".map(e => e.querySelector('a[href]')?.href || '').join(' ').trim()"
+)
 
 
 def _following_pages(page, item_selector: str, next_selector: str, timeout_ms: int) -> str:
@@ -44,13 +49,13 @@ def _following_pages(page, item_selector: str, next_selector: str, timeout_ms: i
         link = page.query_selector(next_selector)
         if link is None:
             return html
-        before = page.evaluate(_ITEMS_TEXT_JS, item_selector)
+        before = page.evaluate(_ITEM_LINKS_JS, item_selector)
         page.wait_for_timeout(_PAGE_PAUSE_MS)
         try:
             # A script click, so a cookie banner over the link can't block it.
             link.evaluate("e => e.click()")
             page.wait_for_function(
-                f"([sel, before]) => {{ const now = ({_ITEMS_TEXT_JS})(sel);"
+                f"([sel, before]) => {{ const now = ({_ITEM_LINKS_JS})(sel);"
                 " return now && now !== before; }",
                 arg=[item_selector, before],
                 timeout=timeout_ms,

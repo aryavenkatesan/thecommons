@@ -21,7 +21,7 @@ events whenever the site returns any.
 """
 
 from ingestion.scraping.scrapers.base import RawEventData, Scraper
-from ingestion.scraping.scrapers.visitraleigh import _extract_events
+from ingestion.scraping.scrapers.visitraleigh import NEXT_SELECTOR, _extract_events
 
 
 class VisitraleighCaryScraper(Scraper):
@@ -29,7 +29,8 @@ class VisitraleighCaryScraper(Scraper):
     url = "https://www.visitraleigh.com/plan-a-trip/cities-and-towns/cary/events/"
     name = "Visit Raleigh (Cary)"
     source_type = "scraper"
-    wait_selector = "[data-recid]"
+    wait_selector = ".item[data-recid]"
+    next_selector = NEXT_SELECTOR
 
     def extract(self, html: str) -> list[RawEventData]:
         return _extract_events(html)

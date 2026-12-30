@@ -21,7 +21,7 @@ class VisitraleighCaryExtractTests(SimpleTestCase):
 
     Exercises the same `_extract_events` helper as `visitraleigh.py` via the
     Cary-scoped subclass, so this focuses on cases that module's own test
-    doesn't cover (the "Recurring ... until <date>" no-start-date case)
+    doesn't cover (the "Recurring weekly on <days> until <date>" case)
     rather than re-testing shared parsing logic end to end.
     """
 
@@ -39,14 +39,14 @@ class VisitraleighCaryExtractTests(SimpleTestCase):
         self.assertNotIn("Past Event (back-dated for filter test)", [e.title for e in events])
 
     @mock.patch("ingestion.scraping.scrapers.visitraleigh.timezone.now")
-    def test_recurring_listing_falls_back_to_until_date(self, mock_now):
+    def test_recurring_listing_uses_its_next_date(self, mock_now):
         mock_now.return_value = _FIXTURE_BUILD_TIME
         events = VisitraleighCaryScraper().extract(self.html)
 
         clue = next(e for e in events if e.title == "Clue (High School Edition)")
         # "Recurring weekly on Sunday, Friday, Saturday until August 9, 2026"
-        # has only one parseable date, so it becomes `start` with no `end`.
-        self.assertEqual(clue.start.isoformat(), "2026-08-09T19:30:00-04:00")
+        # is dated to the next of those days; July 31, 2026 is a Friday.
+        self.assertEqual(clue.start.isoformat(), "2026-07-31T19:30:00-04:00")
         self.assertIsNone(clue.end)
         self.assertEqual(clue.source_uid, "105919")
         self.assertEqual(clue.location, "Raleigh Little Theatre")
