@@ -42,6 +42,39 @@ class BashTest(unittest.TestCase):
             self.assertEqual(bash(command, branch="main"), "deny", command)
             self.assertIsNone(bash(command), command)
 
+    def test_push_follows_a_branch_change_in_the_same_command(self):
+        for command in (
+            "git checkout main && git merge feature && git push",
+            "git switch main; git push origin HEAD",
+        ):
+            self.assertEqual(bash(command), "deny", command)
+        for command in (
+            "git checkout -b feat && git commit -m x && git push -u origin HEAD",
+            "git switch -c feat && git push",
+        ):
+            self.assertIsNone(bash(command, branch="main"), command)
+        for command in (
+            "git checkout -- a.py && git push",
+            "git checkout a.py && git push",
+        ):
+            self.assertEqual(bash(command, branch="main"), "deny", command)
+
+    def test_wrapped_commands_are_seen(self):
+        for command in (
+            "bash -c 'git push origin main'",
+            "timeout 60 git push origin main",
+            "if true; then git push origin main; fi",
+            "sudo git push origin main",
+        ):
+            self.assertEqual(bash(command), "deny", command)
+        for command in (
+            "export DATABASE_URL=postgres://x; uv run python manage.py migrate",
+            "sudo -u postgres psql -c 'DROP TABLE events_event'",
+            "git push -fu origin feature",
+            "gh -R o/r pr merge 3",
+        ):
+            self.assertEqual(bash(command), "ask", command)
+
     def test_asked(self):
         for command in (
             "git push --force origin feature",
@@ -68,7 +101,7 @@ class BashTest(unittest.TestCase):
             "docker compose down",
             "uv run python manage.py makemigrations && uv run python manage.py migrate",
             "grep -rn 'DROP TABLE' docs",
-            "echo \"it's fine\"",
+            'echo "it\'s fine"',
         ):
             self.assertIsNone(bash(command), command)
 
@@ -97,7 +130,9 @@ class FileTest(unittest.TestCase):
 
     def test_protected_paths_exist(self):
         for prefix in guard.ASK_BEFORE_EDITING:
-            self.assertTrue((REPO / prefix).exists(), f"{prefix} moved; update the guard")
+            self.assertTrue(
+                (REPO / prefix).exists(), f"{prefix} moved; update the guard"
+            )
 
     def test_everyday_files_are_untouched(self):
         for rel in (
@@ -114,12 +149,19 @@ class FileTest(unittest.TestCase):
 class HookProtocolTest(unittest.TestCase):
     def run_hook(self, payload):
         return subprocess.run(
-            [sys.executable, str(SCRIPT)], input=json.dumps(payload), capture_output=True, text=True
+            [sys.executable, str(SCRIPT)],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
         )
 
     def test_decision_is_printed_as_hook_json(self):
         done = self.run_hook(
-            {"tool_name": "Bash", "cwd": str(REPO), "tool_input": {"command": "npm install"}}
+            {
+                "tool_name": "Bash",
+                "cwd": str(REPO),
+                "tool_input": {"command": "npm install"},
+            }
         )
         output = json.loads(done.stdout)["hookSpecificOutput"]
         self.assertEqual((done.returncode, output["permissionDecision"]), (0, "deny"))
