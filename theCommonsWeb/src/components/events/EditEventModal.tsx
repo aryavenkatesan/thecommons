@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TownOption } from '../../models/eventsModels';
 import { FILTER_TAGS, type TagId } from '../../constants/tags';
+import { toDateTimeInputs } from '../../lib/eventTime';
 import { getStagedEvent, updateStagedEvent } from '../../services/eventService';
 import { Modal } from '../ui/Modal';
 import { Input } from '../ui/Input';
@@ -67,14 +68,13 @@ function EditEventForm({ initial, eventId, token, towns, onClose }: EditEventFor
     // Draft state seeded once from the fetched event; deliberately not synced
     // to later refetches so an invalidation can't clobber in-progress edits.
     const [formData, setFormData] = useState(() => {
-        const dt = initial.date ? new Date(initial.date) : null;
+        const when = initial.date ? toDateTimeInputs(new Date(initial.date)) : { date: '', time: '' };
         return {
             name: initial.title,
             place: initial.venue,
             town: initial.town,
             description: initial.description,
-            date: dt ? dt.toISOString().split('T')[0] : '',
-            time: dt ? dt.toTimeString().slice(0, 5) : '',
+            ...when,
             price: initial.price || '',
             tags: (initial.tags || []) as TagId[],
             link: initial.link || '',
