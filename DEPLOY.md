@@ -655,7 +655,10 @@ Tunables (env vars): `RAM_WARN`/`RAM_FAIL` (80/95), `DISK_WARN`/`DISK_FAIL`
 (80/95), `CELERY_TIMEOUT` (1.0s), `RESTART_WARN` (3 — a container that's
 auto-restarted this many times trips a `WARN` as a possible crash-loop),
 `COMPOSE_FILE` (default `docker-compose.yml` — override only for local testing,
-never on the VM). The Django command also runs standalone inside the container:
+never on the VM). To let Neon sleep, the hourly run reuses the
+last all-passing Postgres and schedule results (marked `checked … ago`) until the next
+task is due, for at most 6 hours; failures are always rechecked. The Django command also
+runs standalone inside the container, always live:
 
 ```bash
 docker compose -f docker-compose.yml exec backend python manage.py healthcheck [--json]

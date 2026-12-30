@@ -152,7 +152,7 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TASK_ALWAYS_EAGER = False  # tests override via @override_settings
-CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+CELERY_BEAT_SCHEDULER = "backend.beat:AllTasksScheduler"
 # Upper bound on beat's sleep between ticks — it still wakes exactly on time for
 # actual due tasks (scrape 3:30am, ingest 4:00am, digest), this only caps how often
 # it re-polls the DB for schedule changes in between, to reduce Neon wake-ups.

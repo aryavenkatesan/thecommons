@@ -22,7 +22,7 @@ beat in later tickets.
 - **Celery worker** and **Celery beat** run as separate systemd services on the VM,
   mirroring the gunicorn/nextjs pattern (run as `ubuntu`, `Restart=on-failure`).
   Exactly one beat process.
-- **Scheduling** uses `django-celery-beat` (`DatabaseScheduler`): schedules live in
+- **Scheduling** uses `django-celery-beat` (`backend.beat:AllTasksScheduler`, a `DatabaseScheduler`): schedules live in
   Postgres and are editable in the django-unfold admin — not in code.
 
 ## Where things live
@@ -69,30 +69,33 @@ US-Eastern DST exactly like the OS cron these replaced.
 **Changing a schedule:** the migration only *seeds* the row on first apply — it does
 **not** re-assert on every deploy. To change a time, day, enable/disable, or trigger a
 one-off run, edit the entry live in the django-unfold admin under **Periodic Tasks**
-(and its **Crontab**); changes take effect on the next beat tick, no deploy needed.
+(and its **Crontab**); changes take effect the next time beat wakes (up to 6 hours), or at once if you restart
+`celerybeat`. No deploy needed.
 Editing the migration only affects DBs that haven't applied it yet, so for a permanent
 change you'd update *both* the admin (live) and the migration (future fresh installs).
 
 ## Read-endpoint cache (DB 1)
 
-The three hottest unauthenticated GETs are cached in Redis DB 1 to cut Neon round
-trips: `getAll` (`/events/`), `getTowns`, `getCategories` (`events/views.py`).
+Neon bills for every minute the database is awake and only sleeps after five minutes
+without a query. Public pages therefore must not query Postgres: `/events/`,
+`/events/facets/`, `/events/<uuid>` and `/events/towns/` are all answered from Redis DB 1.
+`events/tests/test_cache.py::NoQueriesWhenWarmTests` enforces it; add any new public
+endpoint there.
 
 - **Backend:** Django 6 stdlib `django.core.cache.backends.redis.RedisCache` (uses
   redis-py, already a dep — no `django-redis`). Configured as `CACHES['default']`
   in `settings/base.py` at `REDIS_CACHE_URL`.
-- **Event list** (`events/cache.py`): cached per request under a key built from the
-  sorted query params, **TTL 60s**. Keys are namespaced by a **version number**
-  (`events:list:v{N}:{hash}`) because the stdlib backend has no `delete_pattern`.
-- **Towns / categories:** plain keys (`events:towns`, `events:categories`),
-  **TTL 1h** — near-static, refreshed only via admin/pipeline.
-- **Invalidation** (`events/signals.py`, registered in `EventsConfig.ready()`):
-  `Event` post_save/post_delete bumps the list version (`cache.incr`); `Town` /
-  `Category` post_save/post_delete clears their own keys. Bulk publishing fires
-  per-`Event.objects.create()`, so the version bumps as rows land — acceptable
-  given the 60s TTL.
-- **Tuning:** bump `EVENTS_LIST_TTL` (currently 60s) toward 5min if Neon load stays
-  high. Inspect keys in dev with `redis-cli -n 1 KEYS 'events:*'`.
+- **Events** (`events/cache.py`): every published event, serialized, in one snapshot
+  (`events:snapshot:{version}`). Views filter it in Python, so "upcoming" is always
+  judged against the current time. Each process also keeps the latest copy in memory.
+- **Towns:** one plain key (`events:towns`).
+- **Invalidation** (`events/signals.py`): writes to `Event`, its tags, `Tag` or `Town`
+  change `events:version`, so the next read rebuilds the snapshot. It happens again on
+  commit, so a reader can't cache rows from before the commit. `migrate` also invalidates.
+- **Writes that skip signals** (`.update()`, `bulk_create`, SQL typed into Neon) stay
+  hidden for up to 6 hours (`SNAPSHOT_TTL`) unless they call
+  `events.cache.invalidate_events()`. To do it by hand:
+  `python manage.py shell -c "from events import cache; cache.invalidate_events()"`.
 - **Tests** swap in `LocMemCache` (see `dev.py`'s `'test' in sys.argv` guard), so
   the suite needs no running Redis.
 

@@ -88,5 +88,5 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING("Dry run only — no tags were written."))
             return
 
-        events_cache.invalidate_events_list()
+        events_cache.invalidate_events()
         self.stdout.write(self.style.SUCCESS("Events cache invalidated."))
