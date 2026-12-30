@@ -8,6 +8,7 @@
 #
 # Safe by construction: every setting is exported here, and exported values win
 # over .env / .env.local, so real credentials in those files are never used.
+# Redis gets its own port, because this wipes it.
 # The database is always on localhost. No broadcast, scrape or Celery worker is
 # started, so nothing can be submitted to a real community calendar.
 set -euo pipefail
@@ -20,7 +21,7 @@ PASSWORD=qa-password-123
 
 export DJANGO_ENV=dev DJANGO_SETTINGS_MODULE=backend.settings
 export DATABASE_URL="postgresql://$DB:$DB@localhost:5432/$DB"
-export REDIS_URL=redis://localhost:6379/0 REDIS_CACHE_URL=redis://localhost:6379/1
+export REDIS_URL=redis://localhost:6390/0 REDIS_CACHE_URL=redis://localhost:6390/1
 export DJANGO_SECRET_KEY=qa-only THE_COMMONS_API_KEY=qa-only CRON_SECRET=qa-only
 export BETTER_AUTH_SECRET=qa-only-secret-not-used-anywhere-else
 export BETTER_AUTH_URL=http://localhost:3000 NEXT_PUBLIC_BETTER_AUTH_URL=http://localhost:3000
@@ -63,7 +64,7 @@ wait_for() { # name, url
 
 reset_db() {
   sudo service postgresql start >/dev/null
-  redis-cli ping >/dev/null 2>&1 || redis-server --daemonize yes --save "" --dir "$RUN" >/dev/null
+  redis-cli -p 6390 ping >/dev/null 2>&1 || redis-server --port 6390 --daemonize yes --save "" --dir "$RUN" >/dev/null
   local i
   for i in $(seq 30); do pg_isready -q -h localhost && break; sleep 1; done
   (cd / && sudo -u postgres psql -q -v ON_ERROR_STOP=1 <<SQL
@@ -73,8 +74,8 @@ CREATE ROLE $DB LOGIN CREATEDB PASSWORD '$DB';
 CREATE DATABASE $DB OWNER $DB;
 SQL
   )
-  redis-cli -n 0 flushdb >/dev/null
-  redis-cli -n 1 flushdb >/dev/null
+  redis-cli -p 6390 -n 0 flushdb >/dev/null
+  redis-cli -p 6390 -n 1 flushdb >/dev/null
   cd "$ROOT/backendServer"
   uv run python manage.py migrate --verbosity 0
   # Better Auth owns neon_auth, so Django never migrates it and a blank database

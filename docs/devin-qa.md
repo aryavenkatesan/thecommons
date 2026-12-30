@@ -44,7 +44,7 @@ See [Devin's GitHub docs](https://docs.devin.ai/integrations/gh).
 
 | Risk | What prevents it |
 |---|---|
-| A test event lands on a real calendar | `backendServer/broadcast/qa_guard/` blocks every POST, PUT, PATCH and DELETE in the test browser. Each run proves that on a local mock form first, and stops if anything gets through |
+| A test event lands on a real calendar | `backendServer/broadcast/qa_guard/` blocks every POST, PUT, PATCH and DELETE in the test browser, and cancels form submits. Each run proves that on a local mock form first, and stops if anything gets through |
 | Tests touch real data | `scripts/qa-stack.sh` always uses a local database with made-up data and overrides any `.env` values |
 | Real emails go out | The email key is blanked |
 | An untested change ships | A person merges. Devin and Claude don't |
