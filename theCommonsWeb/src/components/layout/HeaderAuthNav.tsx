@@ -46,7 +46,7 @@ export function HeaderAuthNav() {
     }
 
     return (
-        <div className="flex items-center justify-center gap-4 py-1.5">
+        <div className="flex flex-wrap items-center justify-center gap-x-2 sm:gap-x-4 py-1.5 whitespace-nowrap">
             <Link
                 href={isOnHome ? '/profile' : '/'}
                 className="relative text-[11px] uppercase tracking-widest no-underline hover:text-[var(--color-accent)] transition-colors"
@@ -67,6 +67,17 @@ export function HeaderAuthNav() {
                         className="text-[11px] uppercase tracking-widest no-underline hover:text-[var(--color-accent)] transition-colors"
                     >
                         Dashboard
+                    </Link>
+                </>
+            )}
+            {user?.user_type === 'VENUE' && (
+                <>
+                    <span className="text-[var(--color-border-light)] text-xs" aria-hidden="true">/</span>
+                    <Link
+                        href="/partners"
+                        className="text-[11px] uppercase tracking-widest no-underline hover:text-[var(--color-accent)] transition-colors"
+                    >
+                        Find Partners
                     </Link>
                 </>
             )}

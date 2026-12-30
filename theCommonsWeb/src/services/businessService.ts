@@ -1,4 +1,4 @@
-import type { BusinessProfile, BusinessPayload } from '../models/businessModels';
+import type { BusinessFilters, BusinessProfile, BusinessPayload } from '../models/businessModels';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000';
 
@@ -15,6 +15,18 @@ async function fetchWithRetry(input: string, init: RequestInit, retries = 2): Pr
         }
         await new Promise(r => setTimeout(r, 300 * (attempt + 1)));
     }
+}
+
+// Venue accounts only — the API answers 403 for everyone else — and published
+// listings only.
+export async function getBusinesses(token: string, filters: BusinessFilters): Promise<BusinessProfile[]> {
+    const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+    const query = params.size > 0 ? `?${params}` : '';
+    const res = await fetchWithRetry(`${API_BASE}/businesses${query}`, {
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error('Failed to fetch business directory');
+    return res.json();
 }
 
 // Returns null when the business has no listing yet (404).
