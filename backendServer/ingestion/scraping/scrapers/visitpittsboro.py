@@ -20,7 +20,7 @@ from html import unescape
 from django.utils import timezone
 from lxml import html as lxml_html
 
-from ingestion.scraping.scrapers.base import RawEventData, Scraper
+from ingestion.scraping.scrapers.base import RawEventData, Scraper, next_month_url
 
 logger = logging.getLogger("ingestion")
 
@@ -61,6 +61,9 @@ class VisitpittsboroScraper(Scraper):
     url = "https://visitpittsboro.com/events/month/"
     name = "Visit Pittsboro"
     source_type = "http"
+
+    def more_urls(self, now: datetime) -> list[str]:
+        return [next_month_url("https://visitpittsboro.com/events/month/", now)]
 
     def extract(self, html: str) -> list[RawEventData]:
         tree = lxml_html.fromstring(html)

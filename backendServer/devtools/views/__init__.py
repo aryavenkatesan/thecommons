@@ -14,9 +14,9 @@ from .playground import (
 from .probe import (
     PROBE_WRITE_SKIPPED_READONLY_DB,
     _probe_dry_run_write,
-    _probe_extract,
     _probe_http,
     _probe_ics,
+    _probe_items,
     _probe_scraper,
     _run_probe_into_queue,
     probe_stream,
@@ -43,7 +43,7 @@ __all__ = [
     "_probe_ics",
     "_probe_scraper",
     "_probe_http",
-    "_probe_extract",
+    "_probe_items",
     "_run_probe_into_queue",
     "_resolve_window",
 ]

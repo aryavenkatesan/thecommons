@@ -89,7 +89,8 @@ class VisitchapelhillScraper(Scraper):
         now = timezone.now()
         events = []
         for item in items:
-            title_links = item.xpath('.//h4/a[contains(@class, "title")]')
+            # Match on the class alone: the site changes the heading level around it.
+            title_links = item.xpath('.//a[contains(@class, "title")]')
             if not title_links:
                 continue
             title_link = title_links[0]
@@ -134,6 +135,9 @@ class VisitchapelhillScraper(Scraper):
                     source_uid=source_uid,
                 )
             )
+
+        if items and not events:
+            raise ValueError(f"Visit Chapel Hill layout changed; {len(items)} events unreadable")
 
         # Compare by calendar date, not exact clock time: the source site's own
         # date-range filter keeps all of "today"'s events regardless of whether
