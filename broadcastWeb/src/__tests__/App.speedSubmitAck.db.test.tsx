@@ -184,7 +184,7 @@ describe("speed-submit fill ack (48.2)", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText("fill failed")).toBeInTheDocument();
+      expect(screen.getByText(/not fully filled/)).toBeInTheDocument();
     });
     expect(screen.queryByText("filled")).toBeNull();
   });

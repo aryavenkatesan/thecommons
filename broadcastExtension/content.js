@@ -44,14 +44,20 @@
   let imageAttempted = false;
   let imageOk = false;
 
+  // Labels of the fields that could not be filled, and of the ones left for a
+  // person on purpose. Both are listed in the review banner.
+  const failedFields = [];
+  const manualFields = [];
+
   async function runFill(recipe) {
     unmatchedTerms.length = 0;
+    failedFields.length = 0;
+    manualFields.length = 0;
     venueMatchNotes.length = 0;
     imageAttempted = false;
     imageOk = false;
 
     let fieldsTotal = 0;
-    let fieldsFailed = 0;
     let ranOk = true;
     let errorMessage;
 
@@ -68,14 +74,18 @@
       // ready_selector, otherwise we fall back to the first field.
       const readySel = recipe.ready_selector || (fields[0] && fields[0].selector);
       if (readySel) {
-        await waitFor(() => document.querySelector(readySel), 15000);
+        const ready = await waitFor(() => document.querySelector(readySel), 15000);
+        if (!ready && !fields.some((f) => document.querySelector(f.selector))) {
+          failedFields.push(...fields.map(fieldName));
+          throw new Error("the form was not found on this page");
+        }
       }
       for (const field of fields) {
         const handler = HANDLERS[field.type] || HANDLERS.manual_widget;
         try {
           await handler(field);
         } catch (e) {
-          fieldsFailed += 1;
+          failedFields.push(fieldName(field));
           console.warn("Commons Broadcast: field failed", field.selector, e);
         }
       }
@@ -94,10 +104,11 @@
       showBanner(recipe);
       highlightTargets(recipe);
       sendCompletionAck({
-        ok: ranOk && fieldsFailed === 0,
+        ok: ranOk && failedFields.length === 0,
         error: errorMessage,
         fieldsTotal,
-        fieldsFailed,
+        fieldsFailed: failedFields.length,
+        failedFields: failedFields.slice(),
         unmatchedTerms: unmatchedTerms.slice(),
         venueMatchNotes: venueMatchNotes.slice(),
         imageAttempted,
@@ -149,6 +160,16 @@
   }
 
   // --- per-type handlers ---------------------------------------------------
+  // A handler throws when its field could not be filled; runFill records it.
+
+  function fieldName(field) {
+    return field.label || field.selector;
+  }
+
+  function required(el) {
+    if (!el) throw new Error("not on the page");
+    return el;
+  }
 
   const HANDLERS = {
     text: fillInput,
@@ -169,9 +190,12 @@
 
   function fillInput(field) {
     if (!field.value) return;
-    const el = resolveInput(field.selector);
-    if (!el) return;
+    const el = required(resolveInput(field.selector));
     setNativeValue(el, field.value);
+    // A <select> silently goes blank when the value isn't one of its options.
+    if (el.tagName === "SELECT" && el.value !== field.value) {
+      throw new Error(`no option "${field.value}"`);
+    }
   }
 
   // Destinations reformat date/time values on commit (e.g. "4:00 pm" ->
@@ -190,8 +214,7 @@
   // pickers), the first re-read matches and this is a no-op past attempt 1.
   async function fillInputVerified(field) {
     if (!field.value) return;
-    const el = resolveInput(field.selector);
-    if (!el) return;
+    const el = required(resolveInput(field.selector));
 
     const attempts = 3;
     const delaysMs = [250, 500, 900];
@@ -215,22 +238,14 @@
         if (normalizeFieldValue(el.value) === wanted) return;
       }
     }
-    console.warn(
-      "Commons Broadcast: date/time field did not hold its value after retries",
-      field.selector,
-      "expected",
-      field.value,
-      "got",
-      el.value
-    );
+    throw new Error(`expected "${field.value}", the form kept "${el.value}"`);
   }
 
   // Froala's JS API is unreachable from the content-script world; write directly
   // to the iframe body and fire synthetic events so Froala syncs its ng-model.
   function fillFroala(field) {
     if (!field.value) return;
-    const box = findFroalaBox(field.selector);
-    if (!box) return;
+    const box = required(findFroalaBox(field.selector));
     const iframe = box.querySelector("iframe.fr-iframe");
     const body = iframe && iframe.contentDocument && iframe.contentDocument.body;
     const html = "<p>" + escapeHtml(field.value).replace(/\n/g, "<br>") + "</p>";
@@ -242,7 +257,9 @@
     }
     // Some Froala configs read the source <textarea> on submit.
     const orig = document.querySelector(field.selector);
-    if (orig && orig.tagName === "TEXTAREA") setNativeValue(orig, field.value);
+    const hasSource = orig && orig.tagName === "TEXTAREA";
+    if (hasSource) setNativeValue(orig, field.value);
+    if (!body && !hasSource) throw new Error("the text editor did not load");
   }
 
   function findFroalaBox(selector) {
@@ -265,8 +282,7 @@
   }
 
   function checkInput(field) {
-    const el = document.querySelector(field.selector);
-    if (!el) return;
+    const el = required(document.querySelector(field.selector));
     if (!el.checked) {
       el.checked = true;
       el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -337,8 +353,7 @@
   // DataTransfer. Falls back to a visual hint on error.
   async function fillFile(field) {
     if (!field.value) return;
-    const el = document.querySelector(field.selector);
-    if (!el) return; // no file input found — nothing to highlight either
+    const el = required(document.querySelector(field.selector));
 
     imageAttempted = true;
     try {
@@ -502,7 +517,7 @@
     }
     await waitForSelect2Ready(4000);
     const search = document.querySelector(".select2-dropdown .select2-search__field");
-    if (!search) return;
+    if (!search) throw new Error("the search list did not open");
     setNativeValue(search, field.value);
     search.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
     // AJAX-backed widget — typing re-queries the server, so wait again for a
@@ -527,7 +542,8 @@
     if (ranked) {
       venueMatchNotes.push({ field: field.label || field.selector, matched: ranked.rawLabel });
     }
-    if (chosen) chosen.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    if (!chosen) throw new Error("the search list had no choices");
+    chosen.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   }
 
   // select2 result labels sometimes carry a trailing count, e.g.
@@ -593,10 +609,11 @@
     if (!terms.length) return;
 
     // The <select> is aria-hidden; the visible select2 container is next sibling.
-    const selectEl = document.querySelector(field.selector);
-    if (!selectEl) return;
+    const selectEl = required(document.querySelector(field.selector));
     const container = selectEl.nextElementSibling;
-    if (!container || !container.classList.contains("select2-container")) return;
+    if (!container || !container.classList.contains("select2-container")) {
+      throw new Error("the category list did not load");
+    }
 
     for (const term of terms) {
       let resolved = false; // set once this term is either matched or explicitly recorded as unmatched
@@ -670,8 +687,7 @@
       .filter(Boolean);
     if (!terms.length) return;
 
-    const input = document.querySelector(field.selector);
-    if (!input) return;
+    const input = required(document.querySelector(field.selector));
 
     for (const term of terms) {
       try {
@@ -716,8 +732,7 @@
       region.dispatchEvent(new Event("scroll", { bubbles: true }));
       await sleep(300);
     }
-    const box = document.querySelector(field.selector);
-    if (!box) return;
+    const box = required(document.querySelector(field.selector));
     box.disabled = false;
     if (!box.checked) {
       box.checked = true;
@@ -726,11 +741,10 @@
   }
 
   function scrollHint(field) {
-    const el = document.querySelector(field.selector);
-    if (el) {
-      el.scrollIntoView({ block: "center" });
-      outline(el, "#d35400");
-    }
+    const el = required(document.querySelector(field.selector));
+    manualFields.push(fieldName(field));
+    el.scrollIntoView({ block: "center" });
+    outline(el, "#d35400");
   }
 
   // --- visual aids ---------------------------------------------------------
@@ -761,8 +775,12 @@
           .map((n) => `${n.field} matched to existing "${n.matched}"`)
           .join("; ")}.`
       : "";
+    const failed = failedFields.length
+      ? ` Could not fill, check these yourself: ${failedFields.join(", ")}.`
+      : "";
+    const manual = manualFields.length ? ` Left for you: ${manualFields.join(", ")}.` : "";
     bar.textContent =
-      `The Commons is filling this form — sit back and relax.${unmatched}${venueNotes} When it's done, review everything, solve any captcha, then click Submit yourself.`;
+      `The Commons has filled what it could.${failed}${manual}${unmatched}${venueNotes} Review everything, solve any captcha, then click Submit yourself.`;
     Object.assign(bar.style, {
       position: "fixed",
       top: "0",

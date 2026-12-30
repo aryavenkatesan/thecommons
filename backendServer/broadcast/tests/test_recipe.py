@@ -155,9 +155,7 @@ class ConditionalFieldsTest(SimpleTestCase):
         self.assertIsNotNone(cat, "weekender category select2_multi field missing")
         self.assertEqual(cat["type"], "select2_multi")
         self.assertFalse(cat["required"])
-        self.assertIn("Music", cat["value"])
-        self.assertIn("Arts", cat["value"])
-        self.assertIn("Festival", cat["value"])
+        self.assertEqual(cat["value"], "Festivals & Holidays")
 
     def test_weekender_tag_field_never_in_recipe(self):
         # Tags were removed (T4): the site's free-form tag vocabulary can't be
@@ -172,20 +170,65 @@ class ConditionalFieldsTest(SimpleTestCase):
         selectors = _selectors(recipe)
         self.assertNotIn("select[name='tax_input[tribe_events_cat][]']", selectors)
 
-    def test_chatham_arts_category_field_emitted_when_categories_present(self):
-        recipe = get_adapter("chatham_arts").recipe(_event(categories=["arts", "literary"]))
-        cat = next(
-            (
-                f
-                for f in recipe["fields"]
-                if f["selector"] == "select[name='tax_input[tribe_events_cat][]']"
-            ),
-            None,
+    def test_weekender_has_no_county_checkboxes(self):
+        recipe = get_adapter("triangle_weekender").recipe(_event(locality=["raleigh", "pittsboro"]))
+        self.assertNotIn("checkbox", {f["type"] for f in recipe["fields"]})
+
+
+@tag("fast")
+class ChathamArtsRecipeTest(SimpleTestCase):
+    def _fields(self, **over):
+        event = _event(**{"categories": ["arts"], "locality": ["pittsboro"], **over})
+        return {f["label"]: f for f in get_adapter("chatham_arts").recipe(event)["fields"]}
+
+    def test_time_is_split_into_hour_minutes_and_am_pm(self):
+        fields = self._fields(
+            start_datetime=datetime(2026, 6, 20, 0, 5), end_datetime=datetime(2026, 6, 20, 12, 30)
         )
-        self.assertIsNotNone(cat, "chatham_arts category select2_multi field missing")
-        self.assertEqual(cat["type"], "select2_multi")
-        self.assertIn("Arts", cat["value"])
-        self.assertIn("Literary", cat["value"])
+        for label, expected in {
+            "Start hour": "12",
+            "Start minutes": "05",
+            "Start AM/PM": "am",
+            "End hour": "12",
+            "End minutes": "30",
+            "End AM/PM": "pm",
+        }.items():
+            self.assertEqual(fields[label]["value"], expected, label)
+
+    def test_all_day_ticks_the_box_and_sends_no_times(self):
+        fields = self._fields(all_day=True)
+        self.assertEqual(fields["All-day event"]["type"], "checkbox")
+        self.assertNotIn("Start hour", fields)
+        self.assertNotIn("End hour", fields)
+
+    def test_no_end_time_is_invented(self):
+        self.assertNotIn("End hour", self._fields(end_datetime=None))
+
+    def test_category_is_left_to_a_person_unless_it_is_a_festival(self):
+        self.assertEqual(self._fields()["Category"]["type"], "manual_widget")
+        festival = self._fields(categories=["arts", "festival"])["Category"]
+        self.assertEqual((festival["type"], festival["value"]), ("select", "arts-festival"))
+        music = self._fields(categories=["arts", "music", "festival"])["Category"]
+        self.assertEqual(music["value"], "music-festival")
+
+    def test_values_match_the_formats_the_form_accepts(self):
+        fields = self._fields(contact_phone="+1 919.555.0100")
+        self.assertEqual(fields["Organizer phone"]["value"], "(919) 555-0100")
+        self.assertEqual(fields["State"]["value"], "North Carolina")
+        self.assertEqual(fields["City"]["value"], "Pittsboro")
+        self.assertNotIn("Organizer phone", self._fields(contact_phone="555-0100"))
+
+    def test_spam_trap_and_submitter_name_are_never_filled(self):
+        recipe = get_adapter("chatham_arts").recipe(_event(categories=["arts"]))
+        self.assertNotIn("#input_72_35", _selectors(recipe))
+        fields = self._fields()
+        self.assertEqual(fields["Your first name"]["type"], "manual_widget")
+        self.assertEqual(fields["Your last name"]["type"], "manual_widget")
+
+    def test_server_path_hands_off_without_opening_the_site(self):
+        # page=None: any browser call would raise.
+        result = get_adapter("chatham_arts").fill_and_submit(None, _event(), None)
+        self.assertEqual(result.status, "needs_manual")
 
 
 class _StubLocator:
