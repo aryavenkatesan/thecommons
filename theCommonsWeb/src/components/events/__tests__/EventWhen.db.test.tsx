@@ -1,10 +1,17 @@
 import { renderToString } from 'react-dom/server';
 import { act } from 'react';
-import { hydrateRoot } from 'react-dom/client';
+import { createRoot, hydrateRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { EventDate, EventTime } from '../EventWhen';
 
 afterEach(() => vi.unstubAllEnvs());
+
+it('falls back to Eastern when the browser reports a zone it cannot format', () => {
+    vi.stubEnv('TZ', 'Etc/Unknown');
+    const root = document.createElement('div');
+    act(() => createRoot(root).render(<EventTime date={new Date('2027-01-03T02:00:00Z')} />));
+    expect(root.textContent?.replace(/\s/g, ' ')).toBe('9:00 PM EST');
+});
 
 it('renders Eastern on the server, then the viewer\'s zone once hydrated', async () => {
     const date = new Date('2027-01-03T02:00:00Z');
