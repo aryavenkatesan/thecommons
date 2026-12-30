@@ -70,6 +70,8 @@ Runs automatically at the start of every pipeline run before any new events are 
    - Unique constraint on `(source, source_uid)` prevents re-importing the same event.
 8. Update `EventSource.last_polled = now()`.
 
+For websites, a scraper can name extra pages to read (`more_urls`) or the list's "next page" link (`next_selector`, up to 40 pages, one a second). See `ingestion/scraping/scrapers/base.py`.
+
 ---
 
 ## Phase 2 — Standardize with LLM

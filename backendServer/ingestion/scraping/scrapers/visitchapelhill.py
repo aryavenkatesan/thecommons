@@ -78,7 +78,9 @@ class VisitchapelhillScraper(Scraper):
     source_type = "scraper"
     # The list is empty at "domcontentloaded" -- it's filled in by a client-side
     # XHR to a token-gated REST endpoint that fires after initial page load.
-    wait_selector = "[data-recid]"
+    wait_selector = ".item[data-recid]"
+    # The list shows 12 events a page, in date order; the first page is often only today.
+    next_selector = ".pager li.highlight a.nxt"
 
     def extract(self, html: str) -> list[RawEventData]:
         tree = lxml_html.fromstring(html)

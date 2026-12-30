@@ -2,7 +2,8 @@ from unittest import mock
 
 from django.test import SimpleTestCase, tag
 
-from ingestion.scraping.browser import render_page
+from ingestion.scraping import browser as browser_module
+from ingestion.scraping.browser import PlaywrightError, render_page
 
 SENTINEL_HTML = "<html><body>rendered</body></html>"
 
@@ -47,3 +48,61 @@ class RenderPageTests(SimpleTestCase):
 
         self.assertEqual(result, "")
         browser.close.assert_called_once()
+
+
+class _ListPage:
+    """A list that swaps its items in place, the way Visit Chapel Hill's does."""
+
+    url = "https://example.com"
+
+    def __init__(self, pages, fails_after=None):
+        self.pages, self.at, self.fails_after = pages, 0, fails_after
+
+    def goto(self, *args, **kwargs):
+        pass
+
+    wait_for_selector = wait_for_timeout = goto
+
+    def content(self):
+        return self.pages[0]
+
+    def query_selector(self, selector):
+        if self.at + 1 == len(self.pages):
+            return None
+        return mock.Mock(evaluate=lambda js: setattr(self, "at", self.at + 1))
+
+    def evaluate(self, js, arg):
+        return self.pages[self.at]
+
+    def wait_for_function(self, js, arg, timeout):
+        if self.fails_after == self.at:
+            raise PlaywrightError("timed out")
+
+    def eval_on_selector_all(self, selector, js):
+        return self.pages[self.at]
+
+
+@tag("fast")
+class FollowingPagesTests(SimpleTestCase):
+    def _render(self, page, **kwargs):
+        sync_playwright_mock, _ = _mock_sync_playwright(page)
+        with mock.patch("ingestion.scraping.browser.sync_playwright", sync_playwright_mock):
+            return render_page(page.url, wait_selector=".item", **kwargs)
+
+    def test_reads_every_page_only_when_asked(self):
+        self.assertEqual(self._render(_ListPage(["a", "b", "c"]), next_selector=".next"), "abc")
+        self.assertEqual(self._render(_ListPage(["a", "b", "c"])), "a")
+
+    def test_keeps_what_it_read_when_a_later_page_fails(self):
+        with self.assertLogs("ingestion", "WARNING"):
+            html = self._render(_ListPage(["a", "b", "c"], fails_after=2), next_selector=".next")
+        self.assertEqual(html, "ab")
+
+    def test_stops_at_the_cap_and_says_so(self):
+        with (
+            mock.patch.object(browser_module, "MAX_LIST_PAGES", 2),
+            self.assertLogs("ingestion", "WARNING") as logs,
+        ):
+            html = self._render(_ListPage(["a", "b", "c"]), next_selector=".next")
+        self.assertEqual(html, "ab")
+        self.assertIn("more than 2 pages", logs.output[0])

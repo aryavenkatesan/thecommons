@@ -17,6 +17,7 @@ from ingestion.importers.errors import (
     REFUSAL_UNKNOWN_SOURCE_TYPE,
 )
 from ingestion.importers.ics_importer import parse_ics
+from ingestion.importers.scraper_importer import _fetch_via_http, read_items
 from ingestion.models import EventSource, RawEvent
 from ingestion.scraping.browser import render_page
 from ingestion.scraping.scrapers import get_scraper
@@ -154,14 +155,20 @@ def _probe_scraper(q, url, scraper_key, source, db):
 
     wait_selector = getattr(scraper, "wait_selector", None)
     q.put(("stage", {"stage": "fetch", "status": "start", "url": url}))
-    html = render_page(url, wait_selector=wait_selector)
+
+    def fetch_html(page_url):
+        return render_page(
+            page_url, wait_selector=wait_selector, next_selector=scraper.next_selector
+        )
+
+    html = fetch_html(url)
     q.put(("stage", {"stage": "fetch", "status": "end", "bytes": len(html)}))
 
     if not html:
         q.put(("refused", {"reason": REFUSAL_EMPTY_FETCH, "detail": url}))
         return
 
-    _probe_items(q, lambda: scraper.extract(html), source, db)
+    _probe_items(q, lambda: read_items(scraper, html, fetch_html), source, db)
 
 
 def _probe_http(q, url, scraper_key, source, db):
@@ -194,7 +201,7 @@ def _probe_http(q, url, scraper_key, source, db):
         q.put(("refused", {"reason": REFUSAL_EMPTY_FETCH, "detail": url}))
         return
 
-    _probe_items(q, lambda: scraper.extract(html), source, db)
+    _probe_items(q, lambda: read_items(scraper, html, _fetch_via_http), source, db)
 
 
 def _probe_items(q, read_items, source, db):
