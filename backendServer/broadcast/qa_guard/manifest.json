@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "The Commons - QA submit guard",
+  "version": "1.0.0",
+  "description": "Test only. Blocks every request that could submit a form. Loaded by manage.py qa_broadcast_fill, never shipped.",
+  "permissions": ["declarativeNetRequest"],
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "no_writes", "enabled": true, "path": "rules.json" }]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["block_submit.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "world": "MAIN"
+    }
+  ]
+}

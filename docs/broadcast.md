@@ -26,9 +26,9 @@ It spans four places:
 
 The browser extension is the default submission path. The SPA requests a recipe per site from the backend, messages the extension, which opens the calendar form in a new tab and fills all fields. The client reviews the prefilled form, solves any captcha, and clicks Submit themselves — giving full visibility into what's being sent.
 
-**Recipe-enabled sites (extension autofill works):** `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`.
+**Recipe-enabled sites (extension autofill works):** `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`, `discover_durham`, `spectrum_news`, `fun4raleighkids`.
 
-**Login-gated sites (coming soon):** `fun4raleighkids`, `chapelboro`, `explore_pittsboro`, `shop_pittsboro`. These require an account login before any form appears; they are greyed out in the SPA with "coming soon". Their adapters carry no recipe.
+**Login-gated sites (coming soon):** `chapelboro`, `explore_pittsboro`, `shop_pittsboro`. These require an account login before any form appears; they are greyed out in the SPA with "coming soon". Their adapters carry no recipe.
 
 ### Secondary: Oneshot / server-side Playwright (disabled in SPA)
 
@@ -77,12 +77,13 @@ Lifecycle ops are idempotent and reuse existing target rows: `retry_targets`, `s
 
 **Key files:** `broadcast/adapters/__init__.py` (registry), `broadcast/adapters/base.py` (contract), `broadcast/adapters/_helpers.py` (shared form-fill helpers).
 
-The registry maps `site_key → adapter`. Ten Tier-1 real adapters plus a mock:
+The registry maps `site_key → adapter`. Twelve Tier-1 real adapters plus a mock:
 
 ```
 triangle_on_the_cheap   triangle_weekender   abc11_community   visit_raleigh
 fun4raleighkids         chapelboro           explore_pittsboro  chatham_chamber
-shop_pittsboro          chatham_arts         _mock (gated by BROADCAST_ENABLE_MOCK)
+shop_pittsboro          chatham_arts         discover_durham    spectrum_news
+_mock (gated by BROADCAST_ENABLE_MOCK)
 ```
 
 `base.py` defines the `SiteAdapter` contract, `RunContext`, `TargetResult`, and `Eligibility` (locality × category sets). The mock adapter (`_mock.py`) drives a local `_mock_form.html` for CI/dev.
@@ -93,8 +94,10 @@ The imperative `fill_and_submit` is the source of truth for the headless path. A
 
 - `RecipeField(selector, type, resolve, required, label, hint, recipe_only)` — `resolve(ev)` returns a pre-formatted string (using the same `_helpers` formatters as the imperative code). `recipe_only=True` → exported in the recipe but skipped by the shared fill loop.
 - `SiteAdapter.recipe_fields`, `submit_selector`, `captcha_hint`, `recipe_field_specs(ev)` (override when the field set depends on the event), and `recipe(ev) -> dict`.
+- `RECIPE_FIELD_TYPES` — every type a recipe may use. `tests/test_site_contract_fast.py` keeps it equal to the extension's `HANDLERS` and the SPA's `RecipeFieldType`, and also checks `host_permissions`, `COMING_SOON` and the shared vocabularies.
+- `ExtensionOnlyAdapter` (`adapters/_generic.py`) — the base for new sites: recipe only, no server-side browser code. Steps: the `add-broadcast-site` skill.
 - `FILLABLE_TYPES = {text, textarea, date, time, select}` — what the shared loop (`_helpers.apply_specs`) fills. Widget types (`radio/checkbox/file/select2/terms/manual_widget`) are always emitted by `recipe()` even when empty.
-- Recipe-enabled sites so far: `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`. The remaining Tier-1 sites (`fun4raleighkids`, `chapelboro`, `explore_pittsboro`, `shop_pittsboro`) are login-gated, JS-only, or bot-blocked with no deterministic public form — their adapters carry no recipe and return `needs_manual` after detecting the login wall / captcha / missing form.
+- Recipe-enabled sites so far: `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`, `discover_durham`, `spectrum_news`, `fun4raleighkids`. The remaining Tier-1 sites (`chapelboro`, `explore_pittsboro`, `shop_pittsboro`) are login-gated, JS-only, or bot-blocked with no deterministic public form — their adapters carry no recipe and return `needs_manual` after detecting the login wall / captcha / missing form.
 
 Recipe JSON shape (served by `GET /broadcast/jobs/<id>/manual/<site_key>`):
 
@@ -199,8 +202,9 @@ Auth: Bearer JWT or `X-Broadcast-Access-Code` header/body (resolved as a tier). 
 | `run_broadcast_worker [--once]` | Debug helper only — `--once` drains one submission via `worker.run_once()` without Celery. Not a service entrypoint; prod/dev dispatch goes through the `broadcast` Celery queue. |
 | `broadcast_dry_run --site --fixture` | Run one adapter dry against a fixture (`broadcast/fixtures/`) |
 | `capture_broadcast_form <site>` | Capture a live form's HTML/PNG for selector picking |
-| `check_recipes [--live]` | Audit recipe selectors offline; `--live` loads each real form (hits third-party sites — run deliberately) |
-| `scaffold_adapter --url --key` | Capture a new site's form controls into `adapters/_scaffold/` |
+| `check_recipes [--live] [--site KEY]` | Audit recipe selectors offline; `--live` loads each real form, or only `--site` (hits third-party sites — run deliberately) |
+| `scaffold_adapter --url --key` | Capture a new site's form controls into `adapters/_scaffold/`, with a recipe-based draft adapter |
+| `qa_broadcast_fill [--site KEY] [--self-test]` | Fill each live form with the real extension, submitting blocked, and write a screenshot report (see [devin-qa.md](devin-qa.md)) |
 | `set_broadcast_access <email> <0\|1\|2>` | Grant or change a logged-in user's permanent broadcast tier |
 | `generate_access_code [--kind trial\|upgrade=trial] [--tier {0,1,2}] [--label TEXT] [--expires ISO8601 \| --trial-days N] [--uses N \| --unlimited]` | Create an access code row; prints the raw code once (never stored). Trial: tier forced 2, defaults unlimited uses + 3-day expiry. Upgrade: `--tier` settable, defaults 3 uses, no expiry. Same as the admin page at `/admin/broadcast/accesscode/add/` |
 | `list_access_codes` | List all codes (label, kind, tier, uses, active, expiry — never the raw code) |
@@ -244,7 +248,7 @@ See [DEPLOY.md](../DEPLOY.md) for the systemd unit.
 DJANGO_SETTINGS_MODULE=backend.settings.test uv run python manage.py test broadcast
 ```
 
-> **CI gap:** most `broadcast/tests/` files carry no `@tag`, and CI runs only `--tag=fast` / `--tag=db` — so these tests **do not run in CI** today. They run under a bare `manage.py test` locally. (If a stale Neon test-DB session blocks the drop, terminate it via `pg_terminate_backend` on `test_neondb`, or use `--keepdb`.)
+> All of these are tagged and run in CI. If a stale Neon test-DB session blocks the drop, terminate it via `pg_terminate_backend` on `test_neondb`, or use `--keepdb`.
 
 ## Local maps
 

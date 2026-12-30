@@ -187,6 +187,8 @@ export interface FillAckSummary {
   error?: string;
   fieldsTotal: number;
   fieldsFailed: number;
+  // Labels of those fields. Absent from extension builds before 0.4.2.
+  failedFields?: string[];
   unmatchedTerms: { field: string; term: string }[];
   venueMatchNotes: { field: string; matched: string }[];
   imageAttempted: boolean;

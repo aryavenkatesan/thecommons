@@ -5,10 +5,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from backend.permissions import BearerTokenAuthentication
-from newsletter.models import NewsletterSubscriber
+from newsletter.models import NewsletterSubscriber, digest_frequency
+from newsletter.personalization import forget_activity
 
 from .models import BusinessProfile, UserProfile
-from .serializers import BusinessProfileSerializer
+from .serializers import BusinessProfileSerializer, EditableProfileSerializer
 
 
 def _account_type(user_id):
@@ -131,6 +132,10 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
     if request.method == "PATCH":
         data = request.data
 
+        editable = EditableProfileSerializer(profile, data=data, partial=True)
+        if not editable.is_valid():
+            return Response(editable.errors, status=status.HTTP_400_BAD_REQUEST)
+
         if "email_preference" in data:
             pref = data["email_preference"].upper()
             if pref not in ("WEEKLY", "MONTHLY", "NEVER"):
@@ -154,11 +159,16 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
                 )
             profile.user_type = new_type
 
-        if "primary_city" in data:
-            profile.primary_city = data["primary_city"]
+        for name, value in editable.validated_data.items():
+            setattr(profile, name, value)
 
-        if "address" in data:
-            profile.address = data["address"]
+        if "personalize_digest" in data:
+            if not isinstance(data["personalize_digest"], bool):
+                return Response(
+                    {"error": "personalize_digest must be true or false"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            profile.personalize_digest = data["personalize_digest"]
 
         if "tags" in data:
             from events.models import Tag
@@ -171,9 +181,13 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
             profile.tags.set(tag_objs)
 
         profile.save()
+        if not profile.personalize_digest:
+            forget_activity(profile)
 
+        # Only when asked to: any other save must not undo an unsubscribe made
+        # from the link in an email.
         email = (profile.user.email or "").strip().lower()
-        if email:
+        if email and "email_preference" in data:
             if profile.email_preference in ("WEEKLY", "MONTHLY"):
                 NewsletterSubscriber.objects.update_or_create(
                     email=email,
@@ -188,9 +202,9 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
             "email": profile.user.email,
             "business_name": profile.user.name,
             "user_type": profile.user_type,
-            "primary_city": profile.primary_city,
-            "address": profile.address,
-            "email_preference": profile.email_preference,
+            **EditableProfileSerializer(profile).data,
+            "email_preference": digest_frequency(profile.user.email),
+            "personalize_digest": profile.personalize_digest,
             "tags": [t.name for t in profile.tags.all()],
         }
     )

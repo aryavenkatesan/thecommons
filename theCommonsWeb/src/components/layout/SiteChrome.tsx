@@ -1,14 +1,16 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import type { TownOption } from '../../models/eventsModels';
 import { Header } from './Header';
 import { Footer } from './Footer';
 import { MessageStackBanner } from './MessageStackBanner';
 import { DigestCTAPusher } from './DigestCTAPusher';
+import { VerifyEmailPusher } from './VerifyEmailPusher';
 
-const PORTAL_PATHS = ['/signin', '/join', '/forgot-password', '/reset-password'];
+const PORTAL_PATHS = ['/signin', '/join', '/forgot-password', '/reset-password', '/verify-email'];
 
-export function SiteChrome({ children }: { children: React.ReactNode }) {
+export function SiteChrome({ towns, children }: { towns: TownOption[]; children: React.ReactNode }) {
     const pathname = usePathname();
     const isPortal = PORTAL_PATHS.some(
         path => pathname === path || pathname.startsWith(`${path}/`),
@@ -27,10 +29,11 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
                 Skip to content
             </a>
             <MessageStackBanner />
+            <VerifyEmailPusher />
             <DigestCTAPusher delaySeconds={15} />
             <Header />
             {children}
-            <Footer />
+            <Footer towns={towns} />
         </div>
     );
 }

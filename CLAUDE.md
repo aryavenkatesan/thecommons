@@ -2,17 +2,54 @@
 
 [![CI](https://github.com/gatherstead/thecommons/actions/workflows/ci.yml/badge.svg)](https://github.com/gatherstead/thecommons/actions/workflows/ci.yml)
 
-Read these files before any task — they are the system of record:
+@AGENTS.md
 
-1. [`AGENTS.md`](AGENTS.md) — Repository map, tech stack, cross-cutting concerns, guardrails
-2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — Models, endpoints, auth bridge, deployment
-3. [`CODING_STYLE.md`](CODING_STYLE.md) — Design philosophy + frontend/backend conventions
+`AGENTS.md` (repository map and guardrails) is loaded above. Read these when a task touches
+their subject. They are the system of record:
+
+1. [`ARCHITECTURE.md`](ARCHITECTURE.md) — Models, endpoints, auth bridge, deployment
+2. [`CODING_STYLE.md`](CODING_STYLE.md) — Design philosophy + frontend/backend conventions
 
 For deployment: [`DEPLOY.md`](DEPLOY.md)
 For backend orientation: [`backendServer/AGENTS.md`](backendServer/AGENTS.md)
 For frontend orientation: [`theCommonsWeb/AGENTS.md`](theCommonsWeb/AGENTS.md)
 For the broadcast subsystem: [`docs/broadcast.md`](docs/broadcast.md) (source of truth) + [`broadcastWeb/AGENTS.md`](broadcastWeb/AGENTS.md)
 For deep-dive guides: [`docs/index.md`](docs/index.md)
+
+## Working safely
+
+The person you are helping may not read code. Explain changes, risks and choices in plain language,
+and say what will be different on the live site.
+
+**Use the matching skill for common jobs:**
+
+| Request | Skill |
+|---|---|
+| Make the extension work on another calendar site | `add-broadcast-site` |
+| Collect events from another website | `source-creation` |
+| Store something new about users or businesses, or run a migration | `add-account-field` |
+| Change text, looks or layout | `change-ui` |
+| Publish finished work | `ship-change` |
+
+**Always:**
+
+- Keep the change as small as the request. Do not refactor, rename or upgrade things along the way.
+- Read the `CLAUDE.md` in each folder you edit. They hold that folder's rules.
+- Work on a branch and open a pull request. Merging to `main` deploys to the live site, with no staging step.
+- Never skip, delete or loosen a test, or edit `scripts/claude-guard.py`, to get past a failure. The
+  failure is the message.
+- Stop and ask before a request would change sign-in, how the services talk to each other, or the
+  live server. Say what could break.
+
+**How the pieces connect.** Each one only talks to the others in the ways listed here:
+
+| Piece | Talks to | How |
+|---|---|---|
+| `theCommonsWeb` (site and sign-in) | Backend | HTTP with a sign-in token. It writes the database directly only for sign-in and the new-user profile row. |
+| `broadcastWeb` | Backend, sign-in page, extension | HTTP, a full-page redirect, and browser messages |
+| `broadcastExtension` | `broadcastWeb` | Browser messages only. It asks the backend for nothing except event images. |
+| `backendServer` | Database, Redis | Verifies tokens using the public keys the sign-in service publishes |
+| Background workers | Database, Redis | Three separate queues: default, `scrape`, `broadcast` |
 
 ## Quick Start
 

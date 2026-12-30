@@ -25,6 +25,23 @@ if TYPE_CHECKING:
 # content script on the manual path.
 FILLABLE_TYPES = frozenset({"text", "textarea", "date", "time", "select"})
 
+# Every field type a recipe may use. Each one needs a matching handler in
+# broadcastExtension/content.js (HANDLERS) and an entry in broadcastWeb's
+# RecipeFieldType — test_site_contract_fast.py fails if the three disagree.
+# An unhandled type would silently degrade to "scroll to the field, fill nothing".
+RECIPE_FIELD_TYPES = FILLABLE_TYPES | {
+    "froala",
+    "radio",
+    "checkbox",
+    "file",
+    "select2",
+    "select2_multi",
+    "react_select",
+    "select_multi",
+    "terms",
+    "manual_widget",
+}
+
 # Recipe field types that are always emitted by recipe(), even when their
 # resolved value is empty — the manual-review content script needs to know they
 # exist (and how to drive them) regardless.

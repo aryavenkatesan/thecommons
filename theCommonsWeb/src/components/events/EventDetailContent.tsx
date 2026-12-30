@@ -1,8 +1,10 @@
 import Image from 'next/image';
+import NextLink from 'next/link';
 import { FILTER_TAGS } from '../../constants/tags';
 import { Badge } from '../ui/Badge';
-import { Link } from '../ui/Link';
+import { TicketLink } from './TicketLink';
 import type { FrontendEvent, TownOption } from '../../models/eventsModels';
+import { EventDate, EventTime } from './EventWhen';
 
 export function VerifiedStamp() {
     return (
@@ -14,15 +16,6 @@ export function VerifiedStamp() {
             ✦ Verified
         </span>
     );
-}
-
-function formatFullDate(date: Date): string {
-    return date.toLocaleDateString('en-US', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-    });
 }
 
 interface EventDetailContentProps {
@@ -64,16 +57,20 @@ export function EventDetailContent({ event, towns = [] }: EventDetailContentProp
                     </div>
                     <div>
                         <p className="text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">Date</p>
-                        <p className="font-bold">{formatFullDate(event.date)}</p>
+                        <p className="font-bold"><EventDate date={event.date} format="full" /></p>
                     </div>
                     <div>
                         <p className="text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">Time</p>
-                        <p className="font-bold">{event.time}</p>
+                        <p className="font-bold"><EventTime date={event.date} /></p>
                     </div>
                     {townName && (
                         <div>
                             <p className="text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">Town</p>
-                            <p className="font-bold">{townName}</p>
+                            <p className="font-bold">
+                                <NextLink href={`/towns/${event.town}`} className="underline hover:text-[var(--color-accent)]">
+                                    {townName}
+                                </NextLink>
+                            </p>
                         </div>
                     )}
                     <div>
@@ -99,9 +96,7 @@ export function EventDetailContent({ event, towns = [] }: EventDetailContentProp
 
             {event.link && (
                 <div className="pt-3 border-t border-[var(--color-border-light)]">
-                    <Link href={event.link} external>
-                        More Info &amp; Tickets &rarr;
-                    </Link>
+                    <TicketLink eventId={event.id} href={event.link} />
                 </div>
             )}
         </>

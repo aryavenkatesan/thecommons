@@ -28,6 +28,7 @@ top to bottom for a quick question.
 
 | I want to… | Read | Also useful |
 |---|---|---|
+| Change something using Claude, without reading code | [`making-changes.md`](making-changes.md) | — |
 | Understand the whole system | [`overview.md`](overview.md) | [`ARCHITECTURE.md`](../ARCHITECTURE.md) |
 | Get the project running on my machine | [`local-setup.md`](local-setup.md) | [`testing.md`](testing.md), [`docs/dev-db-isolation.md`](../docs/dev-db-isolation.md) |
 | Work on sign-in / accounts / the JWT bridge | [`auth.md`](auth.md) | [`docs/runbook-auth-cutover.md`](../docs/runbook-auth-cutover.md), [`docs/prd-centralized-auth.md`](../docs/prd-centralized-auth.md) |

@@ -43,7 +43,7 @@ PY
 
 rm -f "$out"
 cd "$stage"
-zip -r "$out" . -x "*.DS_Store" "*/.DS_Store"
+zip -r "$out" . -x "*.DS_Store" "*/.DS_Store" "*.md"
 
 echo
 echo "Packaged v$version → $out"

@@ -226,6 +226,12 @@ tag filtering, and passes no `manage_url` into the template context at all — s
 back to the "reply to unsubscribe" text rather than a real manage link. It's a template/delivery
 smoke test, not a preview of what any real subscriber receives.
 
+`email_status [--days 30]` is the first thing to run when emails aren't arriving. It is
+read-only and prints whether Brevo accepts our key and sender, how many active subscribers there
+are, when each digest last fired, and what Brevo's own log says happened to recent messages. The
+VM healthcheck runs the key/sender part too. This matters because `send_email` returning `True`
+only means Brevo accepted a message; a rejected sender shows up later, in Brevo's log only.
+
 ### 3. Data model
 
 `newsletter` owns exactly one model, `NewsletterSubscriber` — `email` (unique), `frequency`

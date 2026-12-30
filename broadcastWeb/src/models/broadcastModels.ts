@@ -113,6 +113,10 @@ export type RecipeFieldType =
   | "checkbox"
   | "file"
   | "select2"
+  | "select2_multi"
+  | "react_select"
+  | "select_multi"
+  | "froala"
   | "terms"
   | "manual_widget";
 

@@ -48,22 +48,22 @@ moved to `accounts`/`newsletter` respectively (state-only migrations — see bel
 |-------|-----------|---------------|
 | `Tag` | `name` (unique) | M2M from users/businesses/events |
 | `Town` | `slug` (unique), `name` | FK target of `Event.town` |
-| `Event` | `uuid` (PK), `title`, `date` (indexed), `venue`, `description`, `price`, `photo`, `link`, `is_verified`, `source_name` | FK→`Town` (SET_NULL); M2M→`Tag`; FK→`accounts.BetterAuthUser` (`created_by`) |
+| `Event` | `uuid` (PK), `title`, `date` (indexed), `venue`, `description`, `price`, `photo`, `link`, `is_verified`, `source_name`, `updated_at` | FK→`Town` (SET_NULL); M2M→`Tag`; FK→`accounts.BetterAuthUser` (`created_by`) |
 
 ### `newsletter` app — `public` schema (managed)
 
 | Model | Key fields | Relationships |
 |-------|-----------|---------------|
 | `NewsletterSubscriber` | `email` (unique), `frequency`, `is_active`, `manage_token` (UUID, unique — unguessable credential for the manage link), `subscribed_at` | — . `db_table="events_newslettersubscriber"` (unchanged) |
+| `InterestScore` | `kind` (TOWN/TAG/VENUE/OPENS), `key`, `score`, `updated_at` | FK→`accounts.UserProfile` (CASCADE); unique per (profile, kind, key) |
 
 There is a deliberate `accounts ↔ newsletter` coupling, not a boundary bug: `accounts.me`
 writes a `NewsletterSubscriber` row (email-preference sync) and
 `newsletter._build_recipients` reads `accounts.UserProfile` (tag-filtered digests). Both
 directions are intentional and covered by each app's `test_isolation_fast.py` (which forbid
-reaching into `ingestion`/`broadcast`, not into each other or `events`). That guard covers
-`accounts` and `newsletter` only — `events` has no isolation test and does import
-`ingestion.models.StagedEvent` for the user-submission endpoints (see
-[`backendServer/AGENTS.md`](backendServer/AGENTS.md)).
+reaching into `ingestion`/`broadcast`, not into each other or `events`). The full
+who-may-import-whom table, including `events` → `ingestion.models.StagedEvent`, is enforced by
+`backend/tests/test_architecture_fast.py` (see [`backendServer/CLAUDE.md`](backendServer/CLAUDE.md)).
 
 ### Migration mechanics for the model moves
 
@@ -126,6 +126,7 @@ Notes that apply throughout:
 | Method | Path | Auth | Purpose |
 |--------|------|------|---------|
 | POST | `/newsletter/subscribe` | — | Newsletter signup (`{email, frequency}`); sends a welcome email with a manage link |
+| POST | `/newsletter/activity` | user | Fold one event open / ticket click / filter into the reader's digest interests. Body `{action: open\|ticket, event}` or `{action: filter, town\|tag}`; always 204 for valid input, recorded or not |
 | GET/PATCH | `/newsletter/manage` | — (token) | Manage a subscription via `?token=<manage_token>` — GET returns `{email, frequency, is_active}`; PATCH body `{frequency: WEEKLY\|MONTHLY\|NEVER}` (`NEVER` sets `is_active=false`) |
 
 ### ingestion (`ingestion/urls.py`)
@@ -206,7 +207,12 @@ Every service that needs a user to authenticate redirects into the portal with `
 `src/lib/auth.ts` defines `databaseHooks.user.create.after`, which inserts a matching `public.events_userprofile` row whenever Better Auth creates a user — so every account has a Django profile. The table name is a historical artifact: the `UserProfile` model now lives in `accounts/models.py`, but its `db_table` was pinned to `events_userprofile` by a state-only migration, so the physical table (and this INSERT) is unchanged.
 
 ### Account creation is password-required
-Signup collects **email + password + confirm** in one step on `/join`, via Better Auth's standard `emailAndPassword` flow (`autoSignIn: true` in `src/lib/auth.ts`) — `signUp.email` creates the Better Auth user + `credential` account and signs the user in immediately; the `databaseHook` fires as usual. There is no passwordless/email-only path and no separate set-password step. **No email verification for MVP.**
+Signup collects **email + password + confirm** in one step on `/join`, via Better Auth's standard `emailAndPassword` flow (`autoSignIn: true` in `src/lib/auth.ts`) — `signUp.email` creates the Better Auth user + `credential` account and signs the user in immediately; the `databaseHook` fires as usual. There is no passwordless/email-only path and no separate set-password step.
+
+**Email confirmation never blocks sign-in.** Sign-up also emails a 24-hour confirmation link (`emailVerification` in `src/lib/auth.ts`, sent through `src/lib/send-email.ts` without holding up the request). The link lands on `/verify-email`, which returns the person to their `redirect_to` via `resolveRedirect`. Until `neon_auth.user."emailVerified"` is true, `VerifyEmailPusher` shows signed-in people a dismissible notice with a resend button. `requireEmailVerification` is deliberately unset: setting it would lock out existing accounts that never confirmed.
+
+### Attempt limits
+Better Auth limits attempts per visitor address in production builds: 3 per 10 seconds for sign-in and sign-up, 3 per 60 seconds for password-reset and confirmation emails (`rateLimit.customRules`). The address comes only from `X-Real-IP`, which nginx sets from Cloudflare's `CF-Connecting-IP`; `X-Forwarded-For` can be invented by the visitor. A request with no `X-Real-IP` is not limited. Counts are in memory, so they assume one `nextjs` container.
 
 ### Google sign-in — DISABLED
 Commented out in `src/lib/auth.ts`. The client popup flow that used to live at `src/app/auth/google-popup/` was removed along with the rest of the pre-portal embedded auth UI; re-enabling Google sign-in needs a new post-OAuth account-type step built into the portal. Revisit later.
@@ -237,9 +243,13 @@ Manual entrypoints: `POST /api/cron/ingest` (`CRON_SECRET`) queues the pipeline;
 
 **Key files:** `broadcast/services.py`, `broadcast/worker.py`, `broadcast/runner.py`, `broadcast/routing.py`, `broadcast/adapters/`
 
-The broadcast subsystem pushes a single event out to multiple third-party community calendars via headless Playwright form-filling. It is deliberately **isolated** from `events/` (its `routing.py` must not import from `events`) and does **not** use Celery — it runs its own DB-backed queue worker.
+The broadcast subsystem pushes a single event out to multiple third-party community calendars. It is deliberately **isolated**: it imports from no other app.
 
-Flow: tier-based auth (Bearer JWT or access code, resolved by `broadcast/access.py`) → `preview` (build a `CanonicalEvent`, match adapters via `routing.eligible_targets`) → `submit` (create `BroadcastSubmission` + `BroadcastTarget`s) → `run_broadcast_worker` claims the job (`SELECT FOR UPDATE SKIP LOCKED`) → `runner.py` drives one Chromium session per target (no ORM inside `sync_playwright`) → per-site adapters fill and submit.
+**Primary path (live):** the SPA asks for a recipe per site (`POST /broadcast/direct-recipe`), the browser extension opens the form and fills it, and a person reviews and submits.
+
+**Secondary path (server-side Playwright, disabled in the SPA):** dispatched over Celery on a dedicated `broadcast` queue with a single worker.
+
+Secondary-path flow: tier-based auth (Bearer JWT or access code, resolved by `broadcast/access.py`) → `preview` (build a `CanonicalEvent`, match adapters via `routing.eligible_targets`) → `submit` (create `BroadcastSubmission` + `BroadcastTarget`s) → `process_broadcast_queue` (Celery) claims the job (`SELECT FOR UPDATE SKIP LOCKED`) → `runner.py` drives one Chromium session per target (no ORM inside `sync_playwright`) → per-site adapters fill and submit.
 
 **[docs/broadcast.md](docs/broadcast.md) is the single source of truth** for models, adapters, access codes, env vars, commands, and the manual-review handoff.
 
@@ -261,7 +271,12 @@ Flow: tier-based auth (Bearer JWT or access code, resolved by `broadcast/access.
 See [docs/redis-celery-handoff.md](docs/redis-celery-handoff.md).
 
 ### Email digests
-`newsletter/email_service.py` wraps **Brevo** (via the generic transport, `events/email_service.py::send_email`) and builds digest HTML from `newsletter/templates/email/`. `NewsletterSubscriber` (`newsletter` app) is the single source of truth for both weekly and monthly digests: `_build_recipients(frequency)` resolves the recipient list (deduped by email) from active subscriber rows — anonymous newsletter subscribers get all events, account holders (`accounts.UserProfile.email_preference`) are tag-filtered — and returns `{email, tags, manage_token}` per recipient. This one resolver backs both the Celery path (`newsletter.tasks.fan_out_weekly_digest` / `fan_out_monthly_digest` queue one `send_one_digest` per recipient) and the synchronous `send_digest`/`send_weekly_digest` management commands in `newsletter/management/commands/` (`send_test_digest` sends a one-off test). Every digest email carries a "Manage preferences / Unsubscribe" link built from the recipient's `manage_token` (`/newsletter/manage?token=`). `events/email_service.py::send_email` remains the generic Brevo wrapper used by non-digest commands — it did not move.
+`newsletter/email_service.py` wraps **Brevo** (via the generic transport, `events/email_service.py::send_email`) and builds digest HTML from `newsletter/templates/email/`. `NewsletterSubscriber` (`newsletter` app) is the single source of truth for both weekly and monthly digests: `_build_recipients(frequency)` resolves the recipient list (deduped by email) from active subscriber rows — anonymous newsletter subscribers get all events, account holders (`accounts.UserProfile.email_preference`) are tag-filtered — and returns `{email, tags, manage_token, profile_id}` per recipient. This one resolver backs both the Celery path (`newsletter.tasks.fan_out_weekly_digest` / `fan_out_monthly_digest` queue one `send_one_digest` per recipient) and the synchronous `send_digest`/`send_weekly_digest` management commands in `newsletter/management/commands/` (`send_test_digest` sends a one-off test). Every digest email carries a "Manage preferences / Unsubscribe" link built from the recipient's `manage_token` (`/newsletter/manage?token=`). `events/email_service.py::send_email` remains the generic Brevo wrapper used by non-digest commands — it did not move.
+
+**"Picked for you"** (`newsletter/personalization.py`) opens the digest with up to five events matched to what a signed-in reader opened, clicked or filtered on the site; everything else follows below, so personalization never hides an event. With fewer than three opens it uses the profile's `primary_city`; with neither, or with no account, the digest is unchanged. Rules to keep when changing it:
+- **Never store which events someone opened.** `InterestScore` holds only decaying totals per town/tag/venue. `/privacy-policy` promises this; change both together or neither.
+- Record only for active digest subscribers with `UserProfile.personalize_digest` on. Switching it off erases the scores; scores untouched for 90 days are purged by `fan_out_weekly_digest`.
+- New `UserProfile` columns need a `db_default`: the signup hook in `theCommonsWeb/src/lib/auth.ts` inserts the row with raw SQL and swallows errors, so a missing default silently creates accounts with no profile.
 
 ---
 
@@ -280,11 +295,14 @@ The main site is **Next.js 16 App Router**. Root layout (`src/app/layout.tsx`) w
 | `/post` | `app/post/page.tsx` | client | Submit an event (auth-gated) |
 | `/profile` | `app/profile/page.tsx` | client | Edit profile, digest prefs, security section |
 | `/dashboard` | `app/dashboard/page.tsx` | client | Manage submitted events + business listing |
+| `/partners` | `app/partners/page.tsx` | client | Find Partners: venue-only directory of published business listings |
 | `/auth`, `/auth/login`, `/auth/signup` | `app/auth/{page,login/page,signup/page}.tsx` | server redirect shim | Legacy entry points — map old `?redirect=`/`?intent=` to `redirect_to` and bounce into the portal (`/join` or `/signin`) |
 | `/signin` | `app/(portal)/signin/page.tsx` | client (`PortalShell` + `SignInForm`) | Portal sign-in |
 | `/join` | `app/(portal)/join/page.tsx` | client (`PortalShell` + `JoinForm`) | Portal create-account (email + password + confirm) |
 | `/forgot-password` | `app/(portal)/forgot-password/page.tsx` | client | Password reset request |
+| `/verify-email` | `app/(portal)/verify-email/page.tsx` | client | Where the emailed confirmation link lands |
 | `/events/[uuid]` | `app/events/[uuid]/page.tsx` | server (async) | Event detail (`generateMetadata` + OpenGraph) |
+| `/towns/[slug]` | `app/towns/[slug]/page.tsx` | server (cached 1 h) | One town's upcoming events, for search engines |
 | `/api/auth/[...all]` | `app/api/auth/[...all]/route.ts` | route | Better Auth handler |
 
 `/auth/google-popup/` (the disabled Google OAuth popup) was removed along with the rest of the pre-portal embedded auth UI — see [§Authentication](#authentication).

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../hooks/useAuth';
 import { resolveRedirect } from '../../../lib/redirect-allowlist';
+import { verifyEmailPath } from '../../../lib/verify-email';
 import { Input } from '../../../components/ui/Input';
 import { Button } from '../../../components/ui/Button';
 import type { UserType } from '../../../models/authModels';
@@ -57,7 +58,12 @@ export function JoinForm({
         }
         setIsLoading(true);
         try {
-            await signup({ email: email.trim(), password, user_type: userType });
+            await signup({
+                email: email.trim(),
+                password,
+                user_type: userType,
+                callbackURL: verifyEmailPath(redirectTo),
+            });
             window.location.href = resolveRedirect(redirectTo);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Something went wrong.');

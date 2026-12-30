@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getEvent, getTowns } from '../../../services/eventService';
 import { EventDetailContent, VerifiedStamp } from '../../../components/events/EventDetailContent';
+import { RecordEventOpen } from '../../../components/events/RecordEventOpen';
 
 interface EventPageProps {
     params: Promise<{ uuid: string }>;
@@ -23,6 +24,7 @@ export async function generateMetadata({ params }: EventPageProps): Promise<Meta
     return {
         title: `${event.title} — The Commons`,
         description,
+        alternates: { canonical: `/events/${event.id}` },
         openGraph: {
             title: event.title,
             description,
@@ -37,12 +39,23 @@ export default async function EventPage({ params }: EventPageProps) {
 
     if (!event) notFound();
 
+    const townName = towns.find(t => t.slug === event.town)?.name;
     const ld = {
         '@context': 'https://schema.org',
         '@type': 'Event',
         name: event.title,
         startDate: event.date.toISOString(),
-        location: { '@type': 'Place', name: event.venue },
+        // Google only shows an event in its event results if the place has an address.
+        location: {
+            '@type': 'Place',
+            name: event.venue,
+            address: {
+                '@type': 'PostalAddress',
+                ...(townName ? { addressLocality: townName } : {}),
+                addressRegion: 'NC',
+                addressCountry: 'US',
+            },
+        },
         ...(event.description ? { description: event.description } : {}),
         url: `https://thecommons.town/events/${event.id}`,
         ...(event.price && event.price !== 'Not Listed'
@@ -64,7 +77,7 @@ export default async function EventPage({ params }: EventPageProps) {
         <main id="main-content" className="max-w-[720px] mx-auto px-4 py-8">
             <script
                 type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }}
+                dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }}
             />
             <nav className="mb-6">
                 <Link
@@ -85,6 +98,7 @@ export default async function EventPage({ params }: EventPageProps) {
                 </h1>
             </header>
 
+            <RecordEventOpen eventId={event.id} />
             <EventDetailContent event={event} towns={towns} />
         </main>
     );

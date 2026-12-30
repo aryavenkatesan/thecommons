@@ -22,11 +22,11 @@ marked **[needs T<n>]**.
    be harder to confirm.)
 3. Choose **HTML tag** verification. Google shows a `<meta name="google-site-verification"
    content="...">` tag. Copy the content value (looks like `abc123XYZ`).
-4. In `theCommonsWeb/src/app/layout.tsx`, add to the root `metadata` export:
+4. In `theCommonsWeb/src/app/layout.tsx`, paste the code between the quotes:
    ```ts
-   verification: { google: 'PASTE_CODE_HERE' },
+   const GOOGLE_VERIFICATION_CODE = 'PASTE_CODE_HERE';
    ```
-   Deploy this change to production.
+   Deploy this change to production. While the quotes are empty, the site sends no tag.
 5. Return to GSC and click **Verify**. GSC fetches the live page, finds the meta tag,
    and marks the property as verified.
 

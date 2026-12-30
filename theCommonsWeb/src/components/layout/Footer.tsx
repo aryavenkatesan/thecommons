@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import type { TownOption } from '../../models/eventsModels';
 import { NewsletterSignup } from '../newsletter/NewsletterSignup';
+import { TownLinks } from './TownLinks';
 
 const FOOTER_LINKS = {
     About: [
@@ -25,7 +27,10 @@ function isExternal(href: string) {
     return href.startsWith('http');
 }
 
-export function Footer() {
+// `towns` comes from the root layout. Don't call useTowns() here: it would start an
+// empty ['towns'] query before the home page's prefetched data is loaded, and that
+// data would then be missing from the HTML the server sends.
+export function Footer({ towns }: { towns: TownOption[] }) {
     const year = new Date().getFullYear();
 
     return (
@@ -109,6 +114,17 @@ export function Footer() {
                     ))}
                 </div>
             </div>
+
+            {towns.length > 0 && (
+                <nav aria-label="Browse events by town" className="border-t border-(--color-border-light)">
+                    <div className="max-w-300 mx-auto px-4 py-4 text-center">
+                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-(--color-accent) mb-2">
+                            Browse by Town
+                        </p>
+                        <TownLinks towns={towns} />
+                    </div>
+                </nav>
+            )}
 
             {/* ── Copyright bar ────────────────────────────────────── */}
             <div className="border-t-2 border-(--color-border)">

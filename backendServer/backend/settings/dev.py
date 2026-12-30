@@ -18,8 +18,8 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 _db_url = os.getenv("DATABASE_URL")
 if not _db_url:
     raise RuntimeError(
-        "DATABASE_URL is not set. Point it at the Neon dev branch in backendServer/.env "
-        "(see docs/dev-db-isolation.md)."
+        "DATABASE_URL is not set. Point it at a local or dev-branch database in "
+        "backendServer/.env (see docs/local-dev.md)."
     )
 _db = urlparse(_db_url)
 DATABASES = {
@@ -29,7 +29,7 @@ DATABASES = {
         "USER": _db.username,
         "PASSWORD": _db.password,
         "HOST": _db.hostname,
-        "PORT": 5432,
+        "PORT": _db.port or 5432,
         "OPTIONS": dict(parse_qsl(_db.query)),
     }
 }
@@ -47,7 +47,7 @@ if _prod_db_url:
         "USER": _pdb.username,
         "PASSWORD": _pdb.password,
         "HOST": _pdb.hostname,
-        "PORT": 5432,
+        "PORT": _pdb.port or 5432,
         "OPTIONS": dict(parse_qsl(_pdb.query)),
     }
 

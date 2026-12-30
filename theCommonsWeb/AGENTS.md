@@ -10,14 +10,15 @@ src/
 │   ├── layout.tsx                 #   Root: QueryProvider → AuthProvider → MessageStackProvider + SiteChrome
 │   ├── page.tsx                   #   Home feed/calendar (client)
 │   ├── globals.css                #   Design tokens (CSS vars) + newspaper utilities
-│   ├── about/ post/ profile/ dashboard/   # Pages (see Routes)
-│   ├── (portal)/                  #   Standalone auth portal: signin/join/forgot-password (see Auth)
+│   ├── about/ post/ profile/ dashboard/ partners/   # Pages (see Routes)
+│   ├── (portal)/                  #   Standalone auth portal: signin/join/forgot-password/verify-email (see Auth)
 │   ├── auth/                      #   Legacy redirect shims → portal (login/signup/page.tsx; AuthFlow + google-popup removed)
 │   ├── events/[uuid]/             #   Event detail (server, generateMetadata) + not-found
 │   └── api/auth/                  #   [...all]/route.ts (Better Auth)
 ├── components/
 │   ├── auth/                      #   SecuritySection (static "account is secured with a password" notice)
 │   ├── events/                    #   Feed/calendar/detail/edit components
+│   ├── partners/                  #   Directory row + contact detail
 │   ├── layout/                    #   Header, Footer, Sidebar, banners, selectors, calendar, SiteChrome (hides Header/Footer on portal routes)
 │   ├── providers/QueryProvider.tsx#   TanStack QueryClientProvider (+ lazy devtools in dev)
 │   └── ui/                        #   Primitives: Badge, Banner, Button, Input, Modal, Select, …
@@ -41,11 +42,14 @@ src/
 | `/post` | `app/post/page.tsx` | client | Submit an event (auth-gated) |
 | `/profile` | `app/profile/page.tsx` | client | Edit profile, digest prefs, security |
 | `/dashboard` | `app/dashboard/page.tsx` | client | Manage submitted events + business listing |
+| `/partners` | `app/partners/page.tsx` | client | Find Partners: venue-only directory of published business listings |
 | `/auth`, `/auth/login`, `/auth/signup` | `app/auth/{page,login/page,signup/page}.tsx` | server redirect shim | Legacy entry points — map old `?redirect=`/`?intent=` to `redirect_to` and bounce into the portal |
 | `/signin` | `app/(portal)/signin/page.tsx` | client (`PortalShell`) | Portal sign-in |
 | `/join` | `app/(portal)/join/page.tsx` | client (`PortalShell`) | Portal create-account (email + password + confirm) |
 | `/forgot-password` | `app/(portal)/forgot-password/page.tsx` | client | Password reset request |
+| `/verify-email` | `app/(portal)/verify-email/page.tsx` | client | Where the emailed confirmation link lands: confirmed, or request a new link |
 | `/events/[uuid]` | `app/events/[uuid]/page.tsx` | server (async) | Event detail (OpenGraph) |
+| `/towns/[slug]` | `app/towns/[slug]/page.tsx` | server (cached 1 h) | One town's upcoming events; intro text in `data/towns.ts` |
 | `/api/auth/[...all]` | `app/api/auth/[...all]/route.ts` | route | Better Auth handler |
 
 The former embedded auth UI (`AuthFlow`, `google-popup`) was removed when the standalone portal shipped — see [Auth](#auth) below.
@@ -60,11 +64,13 @@ The former embedded auth UI (`AuthFlow`, `google-popup`) was removed when the st
 | `useMessageStack` / `MessageStackProvider` | One-at-a-time banner queue |
 | `useToggleSet<T>` | Generic multi-select toggle (tags/towns) |
 | `useClickOutside` | Outside-click handler |
+| `useDebouncedValue<T>` | Delays a fast-changing value (search boxes) |
 
 ## Services & data layer
 
 `src/services/` talk to Django over `fetch` at `NEXT_PUBLIC_API_BASE_URL` (default `http://127.0.0.1:8000`):
 - `eventService` — events list/detail/create/staged CRUD; maps `BackendEvent → FrontendEvent`. Create falls back to `NEXT_PUBLIC_THE_COMMONS_API_KEY`.
+- `activityService` (`/newsletter/activity`) — call it through `useRecordActivity`, which skips signed-out visitors, dedupes per page load and never surfaces errors.
 - `profileService` (`/auth/me`) and `businessService` (`/businesses…`) — Bearer JWT; `fetchWithRetry` for Neon cold-starts.
 
 TanStack Query is configured in `src/lib/queryClient.ts` (`staleTime/gcTime: Infinity`, `retry: 1`) and provided by `components/providers/QueryProvider.tsx`. Query keys: `['towns']`, `['categories']`, `['profile', token]`, `['events', …]`, `['myEvents', token]`, `['myBusiness', token]`.

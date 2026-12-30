@@ -1,51 +1,128 @@
 """Shared extraction logic for Patch.com city calendars.
 
 Every `patch.com/north-carolina/<slug>/calendar` page is the same Next.js
-app, differing only by city slug, and (like Durham's — see
-`patchdurham.py`, where this was first reverse engineered) is server-
-rendered: a plain `curl` returns the full event list embedded in the page's
-own hydration state, a `<script id="__NEXT_DATA__" type="application/json">`
-blob, under `props.pageProps.mainContent.allEvents` (a dict keyed by
-day-bucket epoch timestamp -> list of event nodes).
+app, differing only by city slug, and is server-rendered: a plain `curl`
+returns the full event list embedded in the page's own hydration state, a
+`<script id="__NEXT_DATA__" type="application/json">` blob, under
+`props.pageProps.mainContent`. We read that rather than the calendar DOM,
+whose CSS-module class names change on any redeploy.
 
-Two different node shapes show up there, and which one a city's calendar
-uses is not predictable from the URL alone:
+`mainContent` holds two lists, confirmed live 2026-12-30 on all four cities:
 
-- `type: "event"` — a Patch-staff/community-authored post: a full ISO8601
-  `displayDate`, a `canonicalUrl` back to patch.com, and `body` HTML.
-  Durham's and Raleigh's calendars are built entirely from these.
-- `type: "patchAmFreeEvent"` — a listing syndicated from Patch's "Patch AM"
-  third-party aggregator: a date-only `dateForGroupBy` plus a separate
-  12-hour `displayTime` string (e.g. "6:00 pm"), a `locationTerm.timezone`,
-  and an `externalUrl` pointing off patch.com to the organizer's own event
-  page. There is no body/description field at all. Pittsboro's and
-  Morrisville's calendars are built entirely from these — as of 2026-07-31
-  neither city has a single Patch-authored "event" node.
+- `nativeEvents.events` -- posts by Patch staff and readers (`type: "event"`),
+  a dict keyed by day-bucket epoch timestamp -> list of nodes, each with a full
+  ISO8601 `displayDate`, a `canonicalUrl` back to patch.com, and `body` HTML.
+  `promotedEvents` repeats some of these under the same ids.
+- `inventoryEvents` -- a flat list of listings Patch collects from other sites
+  (`type: "inventoryEvent"`): an ISO8601 `starts_at`, a `url` pointing off
+  patch.com, and no description. Pittsboro has only these.
 
-`PatchScraper` reads both shapes (a page could in principle mix them), so a
-per-city subclass only needs to set `key`/`url`/`name`. See
-`ingestion/tests/fixtures/patchraleigh.html`,
-`ingestion/tests/fixtures/patchpittsboro.html`, and
-`ingestion/tests/fixtures/patchmorrisville.html` for trimmed, real samples
-of each shape.
+The older single dict, `mainContent.allEvents` (collected listings are
+`type: "patchAmFreeEvent"`), is still read. A page with neither shape raises,
+so a layout change shows up as a failed run instead of an empty one.
 """
 
 import hashlib
 import json
 import logging
+import re
 from datetime import datetime
+from html import unescape
 from zoneinfo import ZoneInfo
 
 from django.utils import timezone
 from lxml import html as lxml_html
 
 from ingestion.scraping.scrapers.base import RawEventData, Scraper
-from ingestion.scraping.scrapers.patchdurham import _format_location, _strip_html
-from ingestion.scraping.scrapers.patchdurham import _to_raw_event as _to_raw_event_native
 
 logger = logging.getLogger("ingestion")
 
 _DEFAULT_TZ_NAME = "America/New_York"
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+
+_BASE_URL = "https://patch.com"
+
+
+def _strip_html(text: str) -> str:
+    """Unescape HTML entities then strip tags, collapsing whitespace."""
+    return _WS_RE.sub(" ", _TAG_RE.sub(" ", unescape(text or ""))).strip()
+
+
+def _parse_datetime(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed)
+    return parsed
+
+
+def _format_location(address: dict) -> str:
+    """Venue name plus street address.
+
+    The standardizer infers `town` from this string, so keep the city/region
+    rather than passing the venue name alone.
+    """
+    parts = [
+        address.get("name"),
+        address.get("streetAddress"),
+        address.get("city"),
+        address.get("region"),
+    ]
+    return ", ".join(p.strip() for p in parts if p and p.strip())
+
+
+def _to_raw_event_native(node: dict) -> RawEventData | None:
+    start_raw = node.get("displayDate")
+    if not start_raw:
+        return None
+    try:
+        start = _parse_datetime(start_raw)
+    except ValueError:
+        return None
+
+    title = _strip_html(node.get("title", ""))
+    if not title:
+        return None
+
+    path = node.get("canonicalUrl") or node.get("itemAlias") or ""
+    source_url = f"{_BASE_URL}{path}" if path.startswith("/") else path
+
+    address = node.get("address")
+    location = _format_location(address) if isinstance(address, dict) else ""
+
+    source_uid = node.get("id") or hashlib.sha256(f"{title}{start_raw}".encode()).hexdigest()
+
+    return RawEventData(
+        title=title,
+        start=start,
+        description=_strip_html(node.get("body") or node.get("summary") or ""),
+        location=location,
+        end=None,  # Patch's calendar payload carries no end time
+        source_url=source_url,
+        source_uid=source_uid,
+    )
+
+
+def _event_nodes(main_content: dict) -> list:
+    """Every event node on the page, whichever list it is in."""
+    native = main_content.get("nativeEvents")
+    buckets = [
+        native.get("events") if isinstance(native, dict) else None,
+        main_content.get("allEvents"),
+    ]
+    inventory = main_content.get("inventoryEvents")
+    if inventory is None and not any(isinstance(b, dict) for b in buckets):
+        raise ValueError(f"Patch calendar layout changed; found {sorted(main_content)}")
+
+    nodes = [
+        node
+        for by_day in buckets
+        if isinstance(by_day, dict)
+        for bucket in by_day.values()
+        if isinstance(bucket, list)
+        for node in bucket
+    ]
+    return nodes + (inventory or [])
 
 
 def _extract_events_by_id(html: str) -> dict[str, dict]:
@@ -55,28 +132,47 @@ def _extract_events_by_id(html: str) -> dict[str, dict]:
     Patch's own event id rather than trusting bucket membership.
     """
     tree = lxml_html.fromstring(html)
-    raw_blocks = tree.xpath('//script[@id="__NEXT_DATA__"]/text()')
 
     deduped: dict[str, dict] = {}
-    for raw in raw_blocks:
+    for raw in tree.xpath('//script[@id="__NEXT_DATA__"]/text()'):
         try:
             data = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
             continue
 
         main_content = data.get("props", {}).get("pageProps", {}).get("mainContent") or {}
-        all_events = main_content.get("allEvents")
-        if not isinstance(all_events, dict):
-            continue
-
-        for bucket in all_events.values():
-            if not isinstance(bucket, list):
-                continue
-            for node in bucket:
-                if isinstance(node, dict) and node.get("id"):
-                    deduped[node["id"]] = node
+        for node in _event_nodes(main_content):
+            if isinstance(node, dict) and node.get("id"):
+                deduped[str(node["id"])] = node
 
     return deduped
+
+
+def _to_raw_event_inventory(node: dict) -> RawEventData | None:
+    title = _strip_html(node.get("title", ""))
+    try:
+        start = _parse_datetime(node.get("starts_at") or "")
+    except ValueError:
+        return None
+    if not title:
+        return None
+
+    # `address` often already begins with, or simply is, the venue.
+    venue = (node.get("venue") or "").strip()
+    address = (node.get("address") or "").strip()
+    bare = re.sub(r"\W+", "", venue).lower()
+    if bare and bare not in re.sub(r"\W+", "", address).lower():
+        location = f"{venue}, {address}" if address else venue
+    else:
+        location = address
+
+    return RawEventData(
+        title=title,
+        start=start,
+        location=location,
+        source_url=node.get("url") or "",
+        source_uid=f"inventory-{node['id']}",
+    )
 
 
 def _format_am_free_location(node: dict) -> str:
@@ -143,6 +239,8 @@ def _to_raw_event_am_free(node: dict) -> RawEventData | None:
 
 
 def _to_raw_event(node: dict) -> RawEventData | None:
+    if node.get("type") == "inventoryEvent":
+        return _to_raw_event_inventory(node)
     if node.get("type") == "patchAmFreeEvent":
         return _to_raw_event_am_free(node)
     return _to_raw_event_native(node)

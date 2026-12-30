@@ -1,5 +1,6 @@
 import { FILTER_TAGS } from '../../constants/tags';
 import { Badge } from '../ui/Badge';
+import { EventDate, EventTime } from './EventWhen';
 import type { FrontendEvent, TownOption } from '../../models/eventsModels';
 
 interface EventRowProps {
@@ -7,10 +8,6 @@ interface EventRowProps {
     onClick?: (event: FrontendEvent) => void;
     towns?: TownOption[];
     featured?: boolean;
-}
-
-function formatShortDate(date: Date): string {
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 function VerifiedStamp() {
@@ -48,7 +45,7 @@ export function EventRow({ event, onClick, towns = [], featured = false }: Event
                     {event.isVerified && <VerifiedStamp />}
                 </h3>
                 <p className="text-xs text-[var(--color-text-muted)] mb-3">
-                    {townName} &bull; {event.venue} &bull; {formatShortDate(event.date)} &bull; {event.time}
+                    {townName} &bull; {event.venue} &bull; <EventDate date={event.date} /> &bull; <EventTime date={event.date} />
                 </p>
                 <p className="drop-cap leading-relaxed mb-3">
                     {event.description}
@@ -76,7 +73,7 @@ export function EventRow({ event, onClick, towns = [], featured = false }: Event
                     {townName}
                 </span>
                 <span className="text-xs text-[var(--color-text-muted)]">
-                    {formatShortDate(event.date)}
+                    <EventDate date={event.date} />
                 </span>
             </div>
             <h3 className="text-base font-bold leading-snug mb-1 hover:text-[var(--color-accent)] transition-colors flex items-baseline gap-2 flex-wrap">
@@ -84,7 +81,7 @@ export function EventRow({ event, onClick, towns = [], featured = false }: Event
                 {event.isVerified && <VerifiedStamp />}
             </h3>
             <p className="text-xs text-[var(--color-text-muted)] mb-1">
-                {event.venue} &bull; {event.time}
+                {event.venue} &bull; <EventTime date={event.date} />
             </p>
             <p className="text-sm text-[var(--color-text-muted)] line-clamp-2 mb-2">
                 {event.description}

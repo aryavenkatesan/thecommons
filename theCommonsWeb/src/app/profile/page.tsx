@@ -14,7 +14,7 @@ import { FILTER_TAGS } from '../../constants/tags';
 type DigestFrequency = Exclude<EmailPreference, 'NEVER'>;
 
 const FREQUENCY_OPTIONS: { value: DigestFrequency; label: string; description: string }[] = [
-    { value: 'WEEKLY', label: 'Weekly', description: 'Every Monday morning' },
+    { value: 'WEEKLY', label: 'Weekly', description: 'Every Sunday evening' },
     { value: 'MONTHLY', label: 'Monthly', description: 'First of each month' },
 ];
 
@@ -35,6 +35,7 @@ export default function ProfilePage() {
     const [savedBanner, setSavedBanner] = useState(false);
 
     const [selectedFreq, setSelectedFreq] = useState<EmailPreference>('NEVER');
+    const [personalize, setPersonalize] = useState(true);
     const [lastFreq, setLastFreq] = useState<DigestFrequency>('WEEKLY');
     const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
     const [selectedCity, setSelectedCity] = useState('');
@@ -69,6 +70,7 @@ export default function ProfilePage() {
             const data = await getProfile(token);
             setProfile(data);
             setSelectedFreq(data.email_preference);
+            setPersonalize(data.personalize_digest);
             if (data.email_preference !== 'NEVER') setLastFreq(data.email_preference);
             setSelectedTags(new Set(data.tags));
             setSelectedCity(data.primary_city);
@@ -84,11 +86,14 @@ export default function ProfilePage() {
     const isDirty =
         profile !== null &&
         (selectedFreq !== profile.email_preference ||
+            personalize !== profile.personalize_digest ||
             selectedCity !== profile.primary_city ||
             !eqSets(selectedTags, new Set(profile.tags)));
 
     const townDirty = profile !== null && selectedCity !== profile.primary_city;
-    const digestDirty = profile !== null && selectedFreq !== profile.email_preference;
+    const digestDirty =
+        profile !== null &&
+        (selectedFreq !== profile.email_preference || personalize !== profile.personalize_digest);
     const tagsDirty = profile !== null && !eqSets(selectedTags, new Set(profile.tags));
 
     const saveMutation = useMutation({
@@ -96,6 +101,7 @@ export default function ProfilePage() {
         onSuccess: updated => {
             setProfile(updated);
             setSelectedFreq(updated.email_preference);
+            setPersonalize(updated.personalize_digest);
             if (updated.email_preference !== 'NEVER') setLastFreq(updated.email_preference);
             setSelectedTags(new Set(updated.tags));
             setSelectedCity(updated.primary_city);
@@ -112,7 +118,9 @@ export default function ProfilePage() {
         if (!token) return;
         setError(null);
         saveMutation.mutate({
-            email_preference: selectedFreq,
+            // Left out unless changed here, so saving can't undo an unsubscribe made by email.
+            ...(selectedFreq !== profile?.email_preference && { email_preference: selectedFreq }),
+            personalize_digest: personalize,
             tags: [...selectedTags],
             primary_city: selectedCity,
         });
@@ -138,6 +146,11 @@ export default function ProfilePage() {
 
     function handleDigestFrequency(freq: DigestFrequency) {
         setFrequency(freq);
+        setShowDigestSave(true);
+    }
+
+    function handlePersonalizeToggle(on: boolean) {
+        setPersonalize(on);
         setShowDigestSave(true);
     }
 
@@ -232,6 +245,8 @@ export default function ProfilePage() {
                             selectedFreq={selectedFreq}
                             onToggle={setDigestOn}
                             onFrequencyChange={setFrequency}
+                            personalize={personalize}
+                            onPersonalizeChange={setPersonalize}
                         />
 
                         <div className="rule-thick mb-8" aria-hidden="true" />
@@ -333,6 +348,8 @@ export default function ProfilePage() {
                         selectedFreq={selectedFreq}
                         onToggle={handleDigestToggle}
                         onFrequencyChange={handleDigestFrequency}
+                        personalize={personalize}
+                        onPersonalizeChange={handlePersonalizeToggle}
                         footer={
                             <>
                                 {digestOn && (
@@ -466,12 +483,16 @@ function DigestSection({
     selectedFreq,
     onToggle,
     onFrequencyChange,
+    personalize,
+    onPersonalizeChange,
     footer,
 }: {
     digestOn: boolean;
     selectedFreq: EmailPreference;
     onToggle: (on: boolean) => void;
     onFrequencyChange: (freq: DigestFrequency) => void;
+    personalize: boolean;
+    onPersonalizeChange: (on: boolean) => void;
     footer?: ReactNode;
 }) {
     return (
@@ -520,6 +541,15 @@ function DigestSection({
                     </label>
                 ))}
             </fieldset>
+
+            <div className="mt-5">
+                <span className="block text-sm font-bold mb-0.5">Picked for You</span>
+                <span className="block text-xs text-[var(--color-text-muted)] mb-3">
+                    Use my activity on The Commons to personalize my digest. Turning this off
+                    erases what we&rsquo;ve learned.
+                </span>
+                <ToggleSwitch checked={personalize} onChange={onPersonalizeChange} />
+            </div>
 
             {footer}
         </section>

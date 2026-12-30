@@ -22,7 +22,7 @@ class PatchdurhamExtractTests(SimpleTestCase):
     def setUp(self):
         self.html = FIXTURE.read_text(encoding="utf-8")
 
-    @mock.patch("ingestion.scraping.scrapers.patchdurham.timezone.now")
+    @mock.patch("ingestion.scraping.scrapers.patch.timezone.now")
     def test_extracts_future_events_from_next_data(self, mock_now):
         mock_now.return_value = _FIXTURE_BUILD_TIME
         events = PatchdurhamScraper().extract(self.html)
@@ -50,7 +50,7 @@ class PatchdurhamExtractTests(SimpleTestCase):
         self.assertNotIn("<strong>", concert.description)
         self.assertIn("Glass Jug RTP", concert.description)
 
-    @mock.patch("ingestion.scraping.scrapers.patchdurham.timezone.now")
+    @mock.patch("ingestion.scraping.scrapers.patch.timezone.now")
     def test_titles_are_html_unescaped(self, mock_now):
         mock_now.return_value = _FIXTURE_BUILD_TIME
         events = PatchdurhamScraper().extract(self.html)

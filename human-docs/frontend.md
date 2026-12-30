@@ -231,15 +231,17 @@ form.
 | `/post` | `app/post/page.tsx` | client | Form visible to anyone; submission gated (see §2.3) | Multi-step event submission |
 | `/profile` | `app/profile/page.tsx` | client | Yes | Edit town/tags/digest prefs; business/venue variant shows read-only identity + security notice |
 | `/dashboard` | `app/dashboard/page.tsx` | client | Yes, and only `user_type` BUSINESS/VENUE | Manage submitted events, account settings, business listing |
+| `/partners` | `app/partners/page.tsx` | client | Yes, and only `user_type` VENUE (Django enforces it with a 403) | Find Partners: search and filter published business listings, see contact details |
 | `/auth`, `/auth/login`, `/auth/signup` | `app/auth/{page,login/page,signup/page}.tsx` | server redirect | No | Legacy links; map old `?redirect=`/`?intent=` params to `redirect_to` and bounce into the portal |
 | `/signin` | `app/(portal)/signin/page.tsx` + `SignInForm` | client | No (redirects away if already signed in) | Portal sign-in |
 | `/join` | `app/(portal)/join/page.tsx` + `JoinForm` | client | No | Portal create-account (email + password + confirm, one step) |
 | `/forgot-password` | `app/(portal)/forgot-password/page.tsx` + `ForgotPasswordForm` | client | No | Requests a Better Auth password-reset email |
 | `/reset-password` | `app/reset-password/page.tsx` + `ResetPasswordForm` | client | No — the `?token=` in the URL *is* the credential | Sets a new password from the reset-email link |
 | `/events/[uuid]` | `app/events/[uuid]/page.tsx` | server (async) | No | Event detail; `generateMetadata` + OpenGraph + JSON-LD structured data |
+| `/towns/[slug]` | `app/towns/[slug]/page.tsx` | server (cached 1 h) | No | One town's upcoming events, built to be found in search. Towns come from the database; each town's intro text is in `src/data/towns.ts` |
 | `/newsletter/manage` | `app/newsletter/manage/page.tsx` + `ManageForm` | client | No — token-based, no account needed | Change digest frequency or unsubscribe via the emailed manage link |
 | `/privacy-policy` | `app/privacy-policy/page.tsx` | server | No | Static privacy policy (covers both the site and the broadcast extension) |
-| `/robots.txt`, `/sitemap.xml` | `app/robots.ts`, `app/sitemap.ts` | route handlers | No | Machine-consumed; sitemap paginates through `/events/` to list every event URL |
+| `/robots.txt`, `/sitemap.xml` | `app/robots.ts`, `app/sitemap.ts` | route handlers | No | Machine-consumed; sitemap lists every town page and paginates through `/events/` to list every event URL |
 | `/api/auth/[...all]` | `app/api/auth/[...all]/route.ts` | route handler | — | Better Auth's catch-all handler, wrapped with a hand-rolled CORS layer (see §7) |
 
 **Drift note:** `theCommonsWeb/AGENTS.md`'s route table only lists `/`, `/about`, `/post`,
@@ -267,9 +269,10 @@ specifically so no component has to know the Django wire format.
 | `useMessageStack` / `MessageStackProvider` | `hooks/useMessageStack.tsx` | One-at-a-time banner queue (digest CTA, etc.) — plain React state, not TanStack Query | — |
 | `useToggleSet<T>` | `hooks/useToggleSet.ts` | Generic multi-select toggle (used for tags, towns, business tags/service-area) | — |
 | `useClickOutside` | `hooks/useClickOutside.ts` | Outside-click handler for dropdowns/menus | — |
+| `useDebouncedValue<T>` | `hooks/useDebouncedValue.ts` | Delays a fast-changing value (directory search box) | — |
 | `eventService` | `services/eventService.ts` | Events CRUD, staged-event CRUD, `BackendEvent → FrontendEvent` mapping | — (consumed by the hooks/pages above) |
 | `profileService` | `services/profileService.ts` | `GET/PATCH /auth/me`; `fetchWithRetry` for Neon cold-starts | consumed under `['profile', ...]` |
-| `businessService` | `services/businessService.ts` | `/businesses...` CRUD for business listings | consumed under `['business','me',token]` (dashboard-only, `queryKey:` inline, no dedicated hook) |
+| `businessService` | `services/businessService.ts` | `/businesses...` CRUD for business listings | consumed under `['business','me',token]` (dashboard) and `['businesses',token,filters]` (`/partners`); `queryKey:` inline, no dedicated hook |
 | `newsletterService` | `services/newsletterService.ts` | Public subscribe/manage endpoints — intentionally never sends an auth token | consumed by `NewsletterSignup`/`ManageForm` directly, not via a shared hook |
 
 Ad hoc query keys that aren't owned by a shared hook — because the pages that use them are the

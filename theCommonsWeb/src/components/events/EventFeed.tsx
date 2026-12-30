@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { FILTER_TAGS } from '../../constants/tags';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { EventDate, EventTime } from './EventWhen';
 import type { FrontendEvent, TownOption } from '../../models/eventsModels';
 
 interface EventFeedProps {
@@ -19,10 +20,6 @@ interface EventFeedProps {
 }
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
-
-function formatShortDate(date: Date): string {
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
 
 function getTownName(event: FrontendEvent, towns: TownOption[]): string {
     return towns.find(t => t.slug === event.town)?.name || String(event.town);
@@ -115,7 +112,7 @@ function FeaturedCard({
 
             {/* Metadata — small caps style */}
             <p className="text-[10px] uppercase tracking-widest text-[var(--color-text-muted)] mb-3">
-                {townName}&nbsp;&bull;&nbsp;{event.venue}&nbsp;&bull;&nbsp;{formatShortDate(event.date)}&nbsp;&bull;&nbsp;{event.time}
+                {townName}&nbsp;&bull;&nbsp;{event.venue}&nbsp;&bull;&nbsp;<EventDate date={event.date} />&nbsp;&bull;&nbsp;<EventTime date={event.date} />
             </p>
 
             {/* Drop-cap body */}
@@ -174,7 +171,7 @@ function PairColumn({
                             {event.title}
                         </h3>
                         <p className="text-xs text-[var(--color-text-muted)] mb-2">
-                            {event.venue}&nbsp;&bull;&nbsp;{formatShortDate(event.date)}&nbsp;&bull;&nbsp;{event.time}
+                            {event.venue}&nbsp;&bull;&nbsp;<EventDate date={event.date} />&nbsp;&bull;&nbsp;<EventTime date={event.date} />
                         </p>
                         <p className="text-sm leading-snug line-clamp-3">
                             {event.description}
@@ -216,7 +213,7 @@ function CompactRow({
             aria-label={event.title}
         >
             <span className="text-[10px] uppercase tracking-wider text-[var(--color-accent)] font-bold shrink-0 w-12">
-                {formatShortDate(event.date)}
+                <EventDate date={event.date} />
             </span>
             <h3 className="font-bold text-sm flex-1 leading-tight group-hover:text-[var(--color-accent)] transition-colors">
                 {event.title}

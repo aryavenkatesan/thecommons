@@ -132,3 +132,5 @@ type, confidence, reasoning, and a draft scraper file. You then:
   user's job via devtools.
 - The user has, for every source, the exact `source_type`/`scraper_key`/`url` to paste into
   the playground.
+- Each new source has an entry in `CATALOG` (`backendServer/ingestion/source_catalog.py`), so
+  `sync_sources` can add it in production. Give the user the steps in `docs/adding-sources.md`.

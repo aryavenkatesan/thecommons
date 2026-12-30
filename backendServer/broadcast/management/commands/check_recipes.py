@@ -3,6 +3,7 @@ match the live forms?
 
     uv run python manage.py check_recipes            # offline structural check
     uv run python manage.py check_recipes --live     # also load each live form
+    uv run python manage.py check_recipes --live --site visit_raleigh   # just one
 
 Offline mode validates that every recipe-enabled adapter produces a well-formed
 recipe (known field types, a submit selector, no empty selectors). --live also
@@ -16,24 +17,11 @@ DOM has drifted from the hardcoded recipe so you can fix-on-break.
 
 from datetime import datetime
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from broadcast.adapters import enabled_adapters
+from broadcast.adapters.base import RECIPE_FIELD_TYPES
 from broadcast.schema import CanonicalEvent
-
-VALID_TYPES = {
-    "text",
-    "textarea",
-    "date",
-    "time",
-    "select",
-    "radio",
-    "checkbox",
-    "file",
-    "select2",
-    "terms",
-    "manual_widget",
-}
 
 # A representative event that exercises every conditional field (timed, image,
 # venue/organizer, a mapped locality).
@@ -68,10 +56,15 @@ class Command(BaseCommand):
             action="store_true",
             help="load each live form and check every selector resolves",
         )
+        parser.add_argument("--site", help="check only this site_key")
         parser.add_argument("--headed", action="store_true", help="show the browser (with --live)")
 
     def handle(self, *args, **options):
         adapters = [a for a in enabled_adapters() if getattr(a, "recipe_fields", None)]
+        if options["site"]:
+            adapters = [a for a in adapters if a.key == options["site"]]
+            if not adapters:
+                raise CommandError(f"{options['site']!r} is not a recipe-enabled site_key")
         if not adapters:
             self.stdout.write("no recipe-enabled adapters found.")
             return
@@ -104,7 +97,7 @@ class Command(BaseCommand):
         for field in recipe.get("fields", []):
             if not field.get("selector"):
                 problems.append("empty selector")
-            if field.get("type") not in VALID_TYPES:
+            if field.get("type") not in RECIPE_FIELD_TYPES:
                 problems.append(f"bad type {field.get('type')!r}")
         return (key, not problems, "; ".join(problems) or "ok")
 

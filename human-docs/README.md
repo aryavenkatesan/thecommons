@@ -17,6 +17,7 @@ what you're trying to do.
 | Doc | Purpose | Written |
 |---|---|---|
 | [start-here.md](start-here.md) | Task-oriented map: "I want to…" → the right doc | 2026-08-01 |
+| [making-changes.md](making-changes.md) | Plain-language guide to changing the site with Claude: what to ask for, what it will ask you, what to check before merging | 2026-12-30 |
 | [overview.md](overview.md) | System map: product, monorepo layout, event lifecycle, architecture diagram — read this first | 2026-08-01 |
 | [local-setup.md](local-setup.md) | Clone to running system: prerequisites, the four env files, backend/frontends/Redis/Celery/Playwright, the Docker path | 2026-08-05 |
 | [auth.md](auth.md) | Better Auth (Next.js) is identity's source of truth; Django only mirrors it and verifies JWTs | 2026-08-01 |

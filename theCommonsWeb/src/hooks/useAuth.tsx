@@ -44,7 +44,7 @@ interface ProfileResponse {
     user_type: UserType;
 }
 
-async function fetchJwt(): Promise<string | null> {
+export async function fetchJwt(): Promise<string | null> {
     try {
         const res = await fetch('/api/auth/token', { credentials: 'include' });
         if (!res.ok) return null;
@@ -72,6 +72,7 @@ type BaSessionUser = {
     email: string;
     name?: string | null;
     user_type?: string;
+    emailVerified?: boolean;
 };
 
 function buildAuthUser(
@@ -87,6 +88,7 @@ function buildAuthUser(
             profile?.user_type ??
             (sessionUser.user_type as UserType | undefined) ??
             fallbackUserType,
+        email_verified: sessionUser.emailVerified === true,
     };
 }
 
@@ -182,6 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             password: payload.password,
             name: '',
             user_type: payload.user_type ?? 'LOCAL',
+            callbackURL: payload.callbackURL,
         });
         if (error) throw new Error(error.message || 'Could not create account.');
         const nextSessionUser = data?.user as BaSessionUser | undefined;

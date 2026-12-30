@@ -4,7 +4,7 @@ capture of a site's form controls.
     uv run python manage.py scaffold_adapter --url <submission_url> --key <site_key> [--headed]
 
 Writes broadcast/adapters/_scaffold/<site_key>/{schema.json,page.png,adapter.py.draft}.
-Step B (writing the real fill_and_submit) is the scaffolding skill —
+Step B (turning the draft into a real adapter) is the scaffolding skill —
 see broadcast/adapters/_scaffold/SKILL.md.
 """
 
@@ -47,9 +47,15 @@ CAPTURE_JS = """
       label,
       required: el.required || false,
       locator: locatorFor(el, label),
+      selector: el.id
+        ? "#" + CSS.escape(el.id)
+        : el.name
+        ? `${el.tagName.toLowerCase()}[name=${JSON.stringify(el.name)}]`
+        : "",
     };
     if (el.tagName === "SELECT") {
       control.options = Array.from(el.options).map((o) => o.textContent.trim());
+      control.option_values = Array.from(el.options).map((o) => o.value);
       control.multiple = el.multiple;
     }
     controls.push(control);
@@ -58,36 +64,23 @@ CAPTURE_JS = """
 }
 """
 
-DRAFT_TEMPLATE = """from broadcast.adapters._generic import FieldSpec, standard_fill_and_submit
-from broadcast.adapters.base import SiteAdapter
+DRAFT_TEMPLATE = """from broadcast.adapters._generic import ExtensionOnlyAdapter
+from broadcast.adapters.base import RecipeField
 from broadcast.routing import TRIANGLE, Eligibility
 
-# TODO: static category mapping for this site — pick from schema.json <select> options.
-_CAT_MAP = {{}}
 
-# TODO: map canonical fields to the labels captured in schema.json.
-_FIELDS = {{
-{field_stubs}
-}}
-
-
-class {class_name}(SiteAdapter):
+class {class_name}(ExtensionOnlyAdapter):
     key = "{key}"
     name = "TODO"
-    submission_url = "{url}"
-    requires_auth = False
-    # TODO: set real eligibility (see the site rules table, design doc §6).
+    submission_url = {url!r}
+    # TODO: which towns/categories this calendar accepts (empty = any).
     eligibility = Eligibility(localities=TRIANGLE, categories=frozenset())
-
-    def fill_and_submit(self, page, ev, ctx):
-        return standard_fill_and_submit(
-            self, page, ev, ctx,
-            fields=_FIELDS,
-            cat_map=_CAT_MAP,
-            categories_label=None,   # TODO
-            image_label=None,        # TODO
-            submit_button="Submit",  # TODO
-        )
+    submit_selector = "TODO"
+    # TODO: keep the fields we have data for, delete the rest. Never fill a
+    # hidden "leave this blank" spam-trap field.
+    recipe_fields = [
+{field_stubs}
+    ]
 """
 
 
@@ -121,11 +114,12 @@ class Command(BaseCommand):
 
         field_stubs = (
             "\n".join(
-                f"    # TODO map: {c['tag']}[{c['type']}] name={c['name']!r} → "
-                f"FieldSpec({c['label']!r}{', required=True' if c['required'] else ''}),"
+                f"        # {c['tag']}[{c['type']}] label={c['label']!r}\n"
+                f'        # RecipeField({c["selector"]!r}, "text", lambda ev: ev.TODO, '
+                f"{'required=True, ' if c['required'] else ''}label={c['label']!r}),"
                 for c in controls
             )
-            or "    # (no controls detected — the form may render via JS after interaction)"
+            or "        # (no controls detected — the form may render via JS after interaction)"
         )
         class_name = "".join(part.capitalize() for part in key.split("_")) + "Adapter"
         (out_dir / "adapter.py.draft").write_text(
@@ -141,6 +135,7 @@ class Command(BaseCommand):
             self.style.SUCCESS(
                 f"captured {len(controls)} controls → {out_dir}/\n"
                 "Next: run the scaffolding skill (broadcast/adapters/_scaffold/SKILL.md) "
-                "to turn the draft into a real adapter, then verify with broadcast_dry_run."
+                "to turn the draft into a real adapter, then verify with "
+                f"check_recipes --live --site {key}."
             )
         )

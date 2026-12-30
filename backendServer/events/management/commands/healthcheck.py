@@ -7,8 +7,9 @@ colors), but usable on its own:
     uv run python manage.py healthcheck --json     # machine-readable JSON
 
 Checks: settings sanity (`--require-prod`), Postgres `SELECT 1`, Redis broker
-ping (DB 0), Django cache round-trip (DB 1), a Celery worker `control.ping`, and
-every django-celery-beat PeriodicTask (enabled + last-run freshness). Exits
+ping (DB 0), Django cache round-trip (DB 1), a Celery worker `control.ping`, the
+Brevo key and sender (see events/email_status.py; sends nothing), and every
+django-celery-beat PeriodicTask (enabled + last-run freshness). Exits
 non-zero if any *critical* check fails so it can feed monitoring — staleness is
 one of those: a schedule that stopped firing IS an outage, not a warning.
 
@@ -48,6 +49,8 @@ from django.core.management.base import BaseCommand
 from django.db import connection
 from django.utils import timezone
 
+from events.email_status import check_email
+
 OK, WARN, FAIL = "OK", "WARN", "FAIL"
 
 # Hosts that prove nothing about public reachability — if ALLOWED_HOSTS contains
@@ -64,6 +67,7 @@ DEFAULT_STALENESS_HOURS = {
     "ingest-events-daily": 25,
     "scrape-sources-daily": 25,
     "weekly-digest-sunday": 24 * 8,  # ~8 days
+    "monthly-digest-first": 24 * 32,  # ~1 month
     "broadcast-orphan-recovery": 7,
 }
 
@@ -160,6 +164,7 @@ class Command(BaseCommand):
         results.append(self._check_redis_broker())
         results.append(self._check_cache())
         results.append(self._check_celery_worker(options["celery_timeout"]))
+        results.append(self._check_email(options["require_prod"]))
         results.extend(self._check_periodic_tasks())
 
         if options["as_json"]:
@@ -236,6 +241,13 @@ class Command(BaseCommand):
             return (FAIL, "celery_worker", "no workers answered control.ping")
         except Exception as exc:  # noqa: BLE001
             return (FAIL, "celery_worker", f"{type(exc).__name__}: {exc}")
+
+    def _check_email(self, require_prod: bool) -> tuple[str, str, str]:
+        # Dev has no Brevo key by design, so email is only judged in prod.
+        if not require_prod and not os.environ.get("BREVO_API_KEY"):
+            return (OK, "email", "not checked (no BREVO_API_KEY outside prod)")
+        status, detail = check_email()
+        return (status, "email", detail)
 
     def _check_periodic_tasks(self) -> list[tuple[str, str, str]]:
         try:

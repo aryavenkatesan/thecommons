@@ -12,6 +12,23 @@ Raleigh (24), Eventbrite Morrisville (25), Patch Morrisville (26), Morrisville C
 The remaining built scrapers and the confirmed ICS feeds below still have no `EventSource`
 rows; adding them is a manual step (see "Wiring these up").
 
+**Update 2026-12-30:** the paragraph above is out of date. Judging by the source names on
+the public events API, most of these were added in August. To see the real list, run
+`list_sources` on the server; to add the rest, see [adding-sources.md](adding-sources.md).
+What the public API and a live check showed:
+
+| Source | Finding |
+|---|---|
+| Patch (Raleigh, Durham, Pittsboro, Morrisville) | Patch rearranged its page and all four returned nothing. Fixed; about 200 upcoming events again |
+| City of Raleigh | No events after 2026-08-26. The site now answers with a Cloudflare bot check (403) |
+| Triangle on the Cheap | No events after 2026-09-21. Same cause |
+| Cary Sister Cities | No events after 2026-10-21, and none upcoming on their site either. Not broken |
+| Speakeasy Carrboro, Downtown Raleigh, Durham Central Park, City of Durham, Visit Chapel Hill | No events on The Commons. These five are in `ingestion/source_catalog.py` |
+| Eventbrite, Chapel Hill Town Calendar | Their scrapers were removed from the code. Any row still on fails every run; `sync_sources` turns it off |
+
+The Speakeasy feed repeats some shows weekly or monthly. The importer reads only an event's
+first date, so repeating shows that began in the past are not picked up.
+
 ## Results at a glance
 
 | Outcome | Count | Meaning |

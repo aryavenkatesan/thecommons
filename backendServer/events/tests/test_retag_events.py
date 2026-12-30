@@ -20,6 +20,7 @@ from django.test import TestCase, tag
 
 from events import cache as events_cache
 from events.models import Event, Tag
+from events.tagging import apply_tags
 
 from .factories import make_event, make_town
 
@@ -53,6 +54,20 @@ class RetagEventsCommandTests(TestCase):
 
         event.refresh_from_db()
         self.assertEqual({t.name for t in event.tags.all()}, {"daytime", "weekends"})
+
+    def test_updated_at_moves_only_for_events_that_changed(self):
+        changed = make_event("Stale tags", town=self.town)
+        unchanged = make_event("Correct tags", town=self.town)
+        apply_tags(unchanged, [])
+        long_ago = datetime(2020, 1, 1, tzinfo=_ET)
+        Event.objects.update(updated_at=long_ago)
+
+        _run_retag()
+
+        changed.refresh_from_db()
+        unchanged.refresh_from_db()
+        self.assertGreater(changed.updated_at, long_ago)
+        self.assertEqual(unchanged.updated_at, long_ago)
 
     def test_non_day_part_tags_are_preserved(self):
         # The easiest thing to accidentally wipe with a naive .set() call.

@@ -36,6 +36,10 @@ def fetch_ics_feed(source: EventSource) -> list[RawEvent]:  # noqa: C901  # ICS 
             continue
 
         raw_title = str(component.get("SUMMARY", "Untitled Event"))
+        # What Google Calendar publishes in place of a private event's details.
+        if raw_title == "Busy":
+            continue
+
         raw_description = str(component.get("DESCRIPTION", ""))
         raw_location = str(component.get("LOCATION", ""))
 

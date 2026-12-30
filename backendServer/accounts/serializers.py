@@ -2,7 +2,21 @@ from rest_framework import serializers
 
 from events.models import Tag, Town
 
-from .models import BusinessProfile
+from .models import BusinessProfile, UserProfile
+
+
+class EditableProfileSerializer(serializers.ModelSerializer):
+    """The plain profile fields a user can read and edit through /auth/me.
+
+    To expose a new plain field, add its name here and to EditableProfileFields
+    in theCommonsWeb/src/services/profileService.ts (a test keeps the two equal).
+    Fields with side effects or special rules (email_preference, user_type, tags)
+    are handled by hand in views.me.
+    """
+
+    class Meta:
+        model = UserProfile
+        fields = ["primary_city", "address"]
 
 
 class BusinessProfileSerializer(serializers.ModelSerializer):

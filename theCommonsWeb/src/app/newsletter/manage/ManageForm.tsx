@@ -12,7 +12,7 @@ import {
 } from '../../../services/newsletterService';
 
 const FREQUENCY_OPTIONS: { value: ManageFrequency; label: string; description: string }[] = [
-    { value: 'WEEKLY', label: 'Weekly', description: 'Every Monday morning' },
+    { value: 'WEEKLY', label: 'Weekly', description: 'Every Sunday evening' },
     { value: 'MONTHLY', label: 'Monthly', description: 'First of each month' },
     { value: 'NEVER', label: 'Unsubscribe', description: "I don't want the digest anymore" },
 ];
