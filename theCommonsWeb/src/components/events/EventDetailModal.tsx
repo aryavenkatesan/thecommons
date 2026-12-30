@@ -1,6 +1,7 @@
 import { Modal } from '../ui/Modal';
 import { Link } from '../ui/Link';
 import { EventDetailContent, VerifiedStamp } from './EventDetailContent';
+import { RecordEventOpen } from './RecordEventOpen';
 import type { FrontendEvent, TownOption } from '../../models/eventsModels';
 
 interface EventDetailModalProps {
@@ -19,6 +20,7 @@ export function EventDetailModal({ event, onClose, towns = [] }: EventDetailModa
                 {event.isVerified && <VerifiedStamp />}
             </span>
         }>
+            <RecordEventOpen eventId={event.id} />
             <EventDetailContent event={event} towns={towns} />
 
             <div className="pt-3 mt-1 border-t border-[var(--color-border-light)]">

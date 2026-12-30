@@ -2,8 +2,10 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useEvents, type ViewMode } from '../hooks/useEvents';
+import { useEvents, type TownId, type ViewMode } from '../hooks/useEvents';
 import { useAuth } from '../hooks/useAuth';
+import { useRecordActivity } from '../hooks/useRecordActivity';
+import { type TagId } from '../constants/tags';
 import { type FrontendEvent } from '../models/eventsModels';
 import { Sidebar } from '../components/layout/Sidebar';
 import { TopBar } from '../components/layout/TopBar';
@@ -26,6 +28,7 @@ export default function HomePageClient() {
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
   const router = useRouter();
   const { user, logout } = useAuth();
+  const recordActivity = useRecordActivity();
 
   const {
     filteredEvents,
@@ -64,6 +67,16 @@ export default function HomePageClient() {
       if (v === 'calendar') setSelectedDate(null);
       return v === 'feed' ? 'calendar' : 'feed';
     });
+  };
+
+  const handleTagToggle = (tag: TagId) => {
+    if (!selectedTags.includes(tag)) recordActivity({ action: 'filter', tag });
+    toggleTag(tag);
+  };
+
+  const handleTownToggle = (town: TownId) => {
+    if (!selectedTowns.includes(town)) recordActivity({ action: 'filter', town });
+    toggleTown(town);
   };
 
   const handleClearFilters = () => {
@@ -111,10 +124,10 @@ export default function HomePageClient() {
     onNavigateMonth: handleNavigateMonth,
     isLoadingMonth,
     selectedTags,
-    onTagToggle: toggleTag,
+    onTagToggle: handleTagToggle,
     towns,
     selectedTowns,
-    onTownToggle: toggleTown,
+    onTownToggle: handleTownToggle,
     currentWindow,
     onWindowChange: setWindow,
     currentUser: user,
@@ -132,7 +145,7 @@ export default function HomePageClient() {
       <TopBar
         towns={towns}
         selectedTowns={selectedTowns}
-        onTownToggle={toggleTown}
+        onTownToggle={handleTownToggle}
         onClearTowns={clearTowns}
       />
 

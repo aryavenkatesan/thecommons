@@ -1,7 +1,7 @@
 import Image from 'next/image';
 import { FILTER_TAGS } from '../../constants/tags';
 import { Badge } from '../ui/Badge';
-import { Link } from '../ui/Link';
+import { TicketLink } from './TicketLink';
 import type { FrontendEvent, TownOption } from '../../models/eventsModels';
 
 export function VerifiedStamp() {
@@ -99,9 +99,7 @@ export function EventDetailContent({ event, towns = [] }: EventDetailContentProp
 
             {event.link && (
                 <div className="pt-3 border-t border-[var(--color-border-light)]">
-                    <Link href={event.link} external>
-                        More Info &amp; Tickets &rarr;
-                    </Link>
+                    <TicketLink eventId={event.id} href={event.link} />
                 </div>
             )}
         </>

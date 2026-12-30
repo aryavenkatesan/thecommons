@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from backend.permissions import BearerTokenAuthentication
 from newsletter.models import NewsletterSubscriber
+from newsletter.personalization import forget_activity
 
 from .models import BusinessProfile, UserProfile
 from .serializers import BusinessProfileSerializer
@@ -160,6 +161,14 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
         if "address" in data:
             profile.address = data["address"]
 
+        if "personalize_digest" in data:
+            if not isinstance(data["personalize_digest"], bool):
+                return Response(
+                    {"error": "personalize_digest must be true or false"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            profile.personalize_digest = data["personalize_digest"]
+
         if "tags" in data:
             from events.models import Tag
 
@@ -171,6 +180,8 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
             profile.tags.set(tag_objs)
 
         profile.save()
+        if not profile.personalize_digest:
+            forget_activity(profile)
 
         email = (profile.user.email or "").strip().lower()
         if email:
@@ -191,6 +202,7 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
             "primary_city": profile.primary_city,
             "address": profile.address,
             "email_preference": profile.email_preference,
+            "personalize_digest": profile.personalize_digest,
             "tags": [t.name for t in profile.tags.all()],
         }
     )

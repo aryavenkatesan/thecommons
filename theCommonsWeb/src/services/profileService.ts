@@ -10,6 +10,7 @@ export interface UserProfileData {
     primary_city: string;
     address: string;
     email_preference: EmailPreference;
+    personalize_digest: boolean;
     tags: string[];
 }
 
@@ -38,7 +39,7 @@ export async function getProfile(token: string): Promise<UserProfileData> {
 
 export async function updateProfile(
     token: string,
-    patch: { email_preference?: EmailPreference; tags?: string[]; primary_city?: string; address?: string; user_type?: string },
+    patch: { email_preference?: EmailPreference; personalize_digest?: boolean; tags?: string[]; primary_city?: string; address?: string; user_type?: string },
 ): Promise<UserProfileData> {
     const res = await fetch(`${API_BASE}/auth/me`, {
         method: 'PATCH',

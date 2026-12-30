@@ -58,7 +58,7 @@ class DigestTaskTests(TestCase):
             count = fan_out_monthly_digest.delay().get()
 
         self.assertEqual(count, 1)
-        delay.assert_called_once_with("a@example.com", [], mock.ANY, "MONTHLY")
+        delay.assert_called_once_with("a@example.com", [], mock.ANY, "MONTHLY", None)
 
     def test_send_one_digest_sends_for_matching_events(self):
         with mock.patch("newsletter.tasks.send_email", return_value=True) as send:

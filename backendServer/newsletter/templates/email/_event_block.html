@@ -1,0 +1,17 @@
+<div class="event-block">
+  <p class="event-date">{{ event.date|date:"l, F j" }} &middot; {{ event.date|time:"g:i A" }}</p>
+  <p class="event-title">
+    {% if event.link %}
+      <a href="{{ event.link }}">{{ event.title }}</a>
+    {% else %}
+      {{ event.title }}
+    {% endif %}
+  </p>
+  <p class="event-meta">
+    {{ event.venue }}{% if event.town %} &middot; {{ event.town.name }}{% endif %}
+    {% if event.price %} &middot; ${{ event.price }}{% endif %}
+  </p>
+  {% if event.description %}
+  <p class="event-description">{{ event.description|truncatewords:35 }}</p>
+  {% endif %}
+</div>

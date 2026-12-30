@@ -7,12 +7,13 @@ from django.utils import timezone
 
 from events.email_service import send_email
 from newsletter.email_service import _build_recipients, digest_window, manage_url_for
+from newsletter.personalization import purge_stale_scores, split_picks
 
 logger = logging.getLogger(__name__)
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=300)
-def send_one_digest(self, email, tags, manage_token, frequency):
+def send_one_digest(self, email, tags, manage_token, frequency, profile_id=None):
     """Render and send the personalized digest to one resolved recipient.
 
     Takes an already-resolved recipient (email/tags/manage_token/frequency)
@@ -21,10 +22,13 @@ def send_one_digest(self, email, tags, manage_token, frequency):
     callers, and both go through email_service._build_recipients first. `tags`
     arrives as a list (Celery JSON-serializes task args) and is treated as a
     set of interest-tag names to filter events by; an empty list sends
-    everything. send_email swallows Brevo errors and returns False, so a
+    everything. `profile_id` is set for account holders and drives "Picked for
+    you"; it is last and optional so tasks queued before a deploy still run.
+    send_email swallows Brevo errors and returns False, so a
     falsy return triggers a retry (3x, 5-min backoff) without affecting other
     recipients.
     """
+    from accounts.models import UserProfile
     from events.models import Event
 
     tag_filter = set(tags)
@@ -46,11 +50,16 @@ def send_one_digest(self, email, tags, manage_token, frequency):
         logger.info("send_one_digest: %s has no matching events — skipping.", email)
         return
 
+    profile = UserProfile.objects.filter(pk=profile_id).first() if profile_id else None
+    picks, other_events, pick_reason = split_picks(events, profile)
+
     site_url = os.environ.get("SITE_URL", "https://www.thecommons.town")
     html = render_to_string(
         "email/digest.html",
         {
-            "events": events,
+            "picks": picks,
+            "pick_reason": pick_reason,
+            "events": other_events,
             "frequency": frequency,
             "subject": subject,
             "site_url": site_url,
@@ -74,6 +83,7 @@ def _queue_digest_fan_out(frequency):
             list(recipient["tags"]),
             str(recipient["manage_token"]),
             frequency,
+            recipient["profile_id"],
         )
     logger.info("fan_out_%s_digest: queued %d digest subtasks.", frequency.lower(), len(recipients))
     return len(recipients)
@@ -82,6 +92,7 @@ def _queue_digest_fan_out(frequency):
 @shared_task
 def fan_out_weekly_digest():
     """Queue one send_one_digest subtask per WEEKLY subscriber. Returns the count."""
+    purge_stale_scores()
     return _queue_digest_fan_out("WEEKLY")
 
 
