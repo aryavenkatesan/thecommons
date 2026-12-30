@@ -110,6 +110,17 @@ def full_address(ev) -> str:
     return f"{ev.address_line1}, {mid}{ev.state} {ev.zip}"
 
 
+def shorten(text: str, limit: int) -> str:
+    """Cut at a word so the text fits a form's character limit."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    head = text[: limit - 1]
+    if not text[limit - 1].isspace():
+        head = re.sub(r"\S+$", "", head) or head
+    return head.rstrip(" ,.;:") + "…"
+
+
 _FREE_TEXT_RE = re.compile(r"\bfree\b", re.I)
 _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 

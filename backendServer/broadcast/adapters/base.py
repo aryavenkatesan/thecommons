@@ -37,6 +37,7 @@ RECIPE_FIELD_TYPES = FILLABLE_TYPES | {
     "select2",
     "select2_multi",
     "react_select",
+    "select_multi",
     "terms",
     "manual_widget",
 }

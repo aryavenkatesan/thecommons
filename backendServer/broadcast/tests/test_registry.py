@@ -22,6 +22,8 @@ class RegistryTest(SimpleTestCase):
             "chatham_chamber",
             "shop_pittsboro",
             "chatham_arts",
+            "discover_durham",
+            "spectrum_news",
         }
         self.assertEqual(set(registry()), expected)
 

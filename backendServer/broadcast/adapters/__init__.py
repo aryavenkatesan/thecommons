@@ -12,9 +12,11 @@ from broadcast.adapters.abc11_community import Abc11CommunityAdapter
 from broadcast.adapters.chapelboro import ChapelboroAdapter
 from broadcast.adapters.chatham_arts import ChathamArtsAdapter
 from broadcast.adapters.chatham_chamber import ChathamChamberAdapter
+from broadcast.adapters.discover_durham import DiscoverDurhamAdapter
 from broadcast.adapters.explore_pittsboro import ExplorePittsboroAdapter
 from broadcast.adapters.fun4raleighkids import Fun4RaleighKidsAdapter
 from broadcast.adapters.shop_pittsboro import ShopPittsboroAdapter
+from broadcast.adapters.spectrum_news import SpectrumNewsAdapter
 from broadcast.adapters.triangle_on_the_cheap import TriangleOnTheCheapAdapter
 from broadcast.adapters.triangle_weekender import TriangleWeekenderAdapter
 from broadcast.adapters.visit_raleigh import VisitRaleighAdapter
@@ -30,6 +32,8 @@ _TIER1 = [
     ChathamChamberAdapter(),
     ShopPittsboroAdapter(),
     ChathamArtsAdapter(),
+    DiscoverDurhamAdapter(),
+    SpectrumNewsAdapter(),
 ]
 
 _MOCK = MockSiteAdapter()

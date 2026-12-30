@@ -186,6 +186,7 @@
     select2: fillSelect2,
     select2_multi: fillSelect2Multi,
     react_select: fillReactSelect,
+    select_multi: fillSelectMulti,
     terms: acceptTerms,
     manual_widget: scrollHint,
   };
@@ -197,6 +198,19 @@
     // A <select> silently goes blank when the value isn't one of its options.
     if (el.tagName === "SELECT" && el.value !== field.value) {
       throw new Error(`no option "${field.value}"`);
+    }
+  }
+
+  // Plain <select multiple>. The value is a comma-separated list of option values.
+  function fillSelectMulti(field) {
+    if (!field.value) return;
+    const el = required(document.querySelector(field.selector));
+    const wanted = field.value.split(",");
+    for (const option of el.options) option.selected = wanted.includes(option.value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (el.selectedOptions.length !== wanted.length) {
+      throw new Error("some choices are not in the list");
     }
   }
 
@@ -285,6 +299,9 @@
 
   function checkInput(field) {
     const el = required(document.querySelector(field.selector));
+    if (el.checked) return;
+    // A click also runs the form's own onclick, which some forms rely on.
+    el.click();
     if (!el.checked) {
       el.checked = true;
       el.dispatchEvent(new Event("change", { bubbles: true }));

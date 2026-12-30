@@ -68,6 +68,7 @@ describe("extension fill report", () => {
     "select2",
     "select2_multi",
     "react_select",
+    "select_multi",
     "terms",
     "manual_widget",
   ])("names a missing %s field", async (type) => {
@@ -82,6 +83,29 @@ describe("extension fill report", () => {
       { selector: "#s", type: "select", value: "b", label: "Kind" },
     ]);
     expect(summary.failedFields).toEqual(["Kind"]);
+  });
+
+  it("picks every choice in a multiple-choice list, and only those", async () => {
+    const html =
+      '<select id="s" multiple><option value="1" selected><option value="2"><option value="3"></select>';
+    const field = { selector: "#s", type: "select_multi", value: "2,3", label: "Kinds" };
+    expect(await fill(html, [field])).toMatchObject({ ok: true });
+    const picked = document.querySelector<HTMLSelectElement>("#s")!.selectedOptions;
+    expect([...picked].map((o) => o.value)).toEqual(["2", "3"]);
+
+    delete (window as { __commonsBroadcastRan?: boolean }).__commonsBroadcastRan;
+    const summary = await fill(html, [{ ...field, value: "2,9" }]);
+    expect(summary.failedFields).toEqual(["Kinds"]);
+  });
+
+  it("runs the form's own click handler when ticking a choice", async () => {
+    const clicked = vi.fn();
+    document.body.addEventListener("click", clicked, { once: true });
+    await fill('<input id="pm" type="radio">', [
+      { selector: "#pm", type: "radio", value: "true", label: "PM" },
+    ]);
+    expect(clicked).toHaveBeenCalledOnce();
+    expect(document.querySelector<HTMLInputElement>("#pm")?.checked).toBe(true);
   });
 
   it("reports a time the form refused to keep", async () => {
