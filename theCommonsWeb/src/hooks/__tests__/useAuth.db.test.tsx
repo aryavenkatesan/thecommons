@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTestQueryClient } from '../../../vitest.setup';
@@ -11,6 +11,7 @@ vi.mock('../../lib/auth-client', () => ({
         getSession: vi.fn(),
         signOut: vi.fn(),
         signIn: { email: vi.fn() },
+        signUp: { email: vi.fn() },
     },
 }));
 
@@ -91,5 +92,58 @@ describe('useAuth', () => {
         expect(result.current.isAuthenticated).toBe(false);
         expect(result.current.user).toBeNull();
         expect(result.current.token).toBeNull();
+    });
+
+    describe('signup digest opt-in', () => {
+        const payload = { email: 'new@x.com', password: 'password1' };
+
+        async function signUp(weekly_digest: boolean, patchStatus = 200) {
+            getSession.mockResolvedValue({ data: null } as never);
+            vi.mocked(authClient.signUp.email).mockResolvedValue({
+                data: { user: { id: 'u2', email: 'new@x.com' } },
+                error: null,
+            } as never);
+            // Whether the page already counted as signed in when each request went out.
+            const signedInDuringPatch: boolean[] = [];
+            const { result } = renderHook(() => useAuth(), { wrapper });
+            setFetch(url => {
+                if (url.includes('/api/auth/token')) return Response.json({ token: 'jwt2' });
+                if (url.endsWith('/auth/me')) {
+                    signedInDuringPatch.push(result.current.isAuthenticated);
+                    return Response.json({}, { status: patchStatus });
+                }
+                return Response.json({ email: 'new@x.com', user_type: 'LOCAL' });
+            });
+            await waitFor(() => expect(result.current.isInitializing).toBe(false));
+            await act(async () => {
+                await result.current.signup({ ...payload, weekly_digest });
+            });
+            const patches = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/auth/me'));
+            return { result, patches, signedInDuringPatch };
+        }
+
+        it('subscribes before the page becomes signed in and navigates away', async () => {
+            const { patches, signedInDuringPatch } = await signUp(true);
+            expect(patches).toHaveLength(1);
+            expect(patches[0][1]).toMatchObject({
+                method: 'PATCH',
+                headers: { Authorization: 'Bearer jwt2' },
+                body: JSON.stringify({ email_preference: 'WEEKLY' }),
+            });
+            expect(signedInDuringPatch).toEqual([false]);
+        });
+
+        it('does not touch the subscription when the box is left unticked', async () => {
+            const { patches } = await signUp(false);
+            expect(patches).toHaveLength(0);
+        });
+
+        it('still signs the person in when subscribing fails', async () => {
+            const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const { result } = await signUp(true, 404);
+            expect(result.current.isAuthenticated).toBe(true);
+            expect(log).toHaveBeenCalledOnce();
+            log.mockRestore();
+        });
     });
 });

@@ -3,6 +3,7 @@ from django.core.management.base import BaseCommand
 from django_celery_beat.models import PeriodicTask
 
 from events.email_status import check_email, recent_events
+from newsletter.email_service import profiles_missing_from_digest
 from newsletter.models import NewsletterSubscriber
 
 
@@ -19,6 +20,9 @@ class Command(BaseCommand):
         for frequency in ("WEEKLY", "MONTHLY"):
             count = NewsletterSubscriber.objects.filter(frequency=frequency, is_active=True).count()
             self.stdout.write(f"Active {frequency} subscribers: {count}")
+
+        missing = len(profiles_missing_from_digest())
+        self.stdout.write(f"Accounts that ask for a digest but aren't on the list: {missing}")
 
         for task in PeriodicTask.objects.filter(task__startswith="newsletter.").order_by("name"):
             self.stdout.write(
