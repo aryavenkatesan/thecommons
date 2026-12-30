@@ -144,8 +144,9 @@ the new `neon_auth.user`/`neon_auth.account` rows, and runs a **raw SQL `INSERT`
 Django API call, not the Django ORM — directly against `public.events_userprofile`, seeding
 `email_preference` to `'NEVER'`. This is a real trap: the Django `UserProfile` model's field
 default is `WEEKLY`, but that default only applies when the ORM constructs the row, and this row
-never goes through the ORM. Every account created via `/join` starts with digests off, silently,
-regardless of what the model file says. The insert is wrapped in try/catch with
+never goes through the ORM. Every account created via `/join` starts with digests off,
+regardless of what the model file says, unless the person ticks the digest box: `useAuth.signup`
+then sends `PATCH /auth/me` before it marks the session signed in. The insert is wrapped in try/catch with
 `ON CONFLICT DO NOTHING` specifically so a mirror-insert failure (schema drift, a duplicate)
 can't roll back the signup transaction and strand a Better Auth user with no way to sign in — the
 tradeoff is that a user can transiently exist with no `events_userprofile` row at all if the

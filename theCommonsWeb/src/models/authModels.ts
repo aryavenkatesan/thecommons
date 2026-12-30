@@ -19,4 +19,6 @@ export interface SignupPayload {
     user_type?: UserType;
     /** Where the emailed confirmation link lands. */
     callbackURL?: string;
+    /** The person ticked "Send me the weekly digest". */
+    weekly_digest?: boolean;
 }
