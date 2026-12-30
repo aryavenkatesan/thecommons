@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { HeaderAuthNav } from './HeaderAuthNav';
+import { DEFAULT_TIME_ZONE } from '../../lib/eventTime';
 
 export function Header() {
     const today = new Date();
     const dateStr = today.toLocaleDateString('en-US', {
+        timeZone: DEFAULT_TIME_ZONE,
         month: 'long',
         day: 'numeric',
         year: 'numeric',
