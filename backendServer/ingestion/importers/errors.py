@@ -12,6 +12,10 @@ REFUSAL_NON_PUBLIC_URL = "non_public_url"
 REFUSAL_UNKNOWN_SCRAPER_KEY = "unknown_scraper_key"
 REFUSAL_EMPTY_FETCH = "empty_fetch"
 
+# Not a refusal: noted on an "ok" run whose page loaded but listed nothing upcoming.
+# That is normal for a quiet site, and also exactly what a changed layout looks like.
+NO_UPCOMING_EVENTS = "no_upcoming_events"
+
 # Probe-only: the poll loop never reaches these (it filters to pollable source
 # types up front), but the devtools probe can be pointed at any source row.
 REFUSAL_NOTHING_TO_POLL = "nothing_to_poll"

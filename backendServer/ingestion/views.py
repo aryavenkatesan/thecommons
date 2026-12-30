@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.contrib import admin
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -9,6 +10,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.response import Response
 
 from backend.permissions import BearerTokenAuthentication
+from ingestion.health import pipeline_report
 from ingestion.models import EventSource, RawEvent
 from ingestion.serializers import DirectSubmitEventSerializer
 from ingestion.tasks import (
@@ -28,6 +30,13 @@ def pipeline_docs(request):
 def admin_docs(request):
     """Admin page: admin backend documentation."""
     return render(request, "docs/admin_docs.html")
+
+
+@staff_member_required
+def pipeline_health(request):
+    """Admin page: what is working in event ingestion and what isn't. Read-only."""
+    context = {**admin.site.each_context(request), "report": pipeline_report()}
+    return render(request, "docs/pipeline_health.html", context)
 
 
 @staff_member_required

@@ -5,7 +5,8 @@ from unittest import mock
 from django.test import TestCase, tag
 from django.utils import timezone
 
-from ingestion.importers.scraper_importer import fetch_scraper_source
+from ingestion.importers.errors import REFUSAL_EMPTY_FETCH, SourceRefused
+from ingestion.importers.scraper_importer import fetch_http_source, fetch_scraper_source
 from ingestion.models import EventSource, RawEvent
 
 FIXTURE = Path(__file__).parent / "fixtures" / "visitpittsboro_month.html"
@@ -40,7 +41,9 @@ class ScraperImporterTests(TestCase):
     def test_parses_page_into_raw_events(self):
         with self._patched_render() as render:
             created = fetch_scraper_source(self.source)
-        render.assert_called_once_with(self.source.url, wait_selector=None)
+        # This month's page, then next month's.
+        render.assert_any_call(self.source.url, wait_selector=None, next_selector=None)
+        self.assertEqual(render.call_count, 2)
         self.assertEqual(len(created), 3)
 
         titles = set(RawEvent.objects.values_list("raw_title", flat=True))
@@ -71,3 +74,17 @@ class ScraperImporterTests(TestCase):
 
         self.assertEqual(created_again, [])
         self.assertEqual(RawEvent.objects.count(), 3)
+
+    def test_a_missing_next_month_is_not_a_failure(self):
+        cary = EventSource.objects.create(
+            name="Downtown Cary",
+            source_type="http",
+            url="https://downtowncarync.org/events/",
+            scraper_key="downtowncarync",
+        )
+        with mock.patch(
+            "ingestion.importers.scraper_importer._fetch_via_http",
+            side_effect=["<html></html>", SourceRefused(REFUSAL_EMPTY_FETCH, "HTTP 404 from x")],
+        ) as fetch:
+            self.assertEqual(fetch_http_source(cary), [])
+        self.assertEqual(fetch.call_count, 2)

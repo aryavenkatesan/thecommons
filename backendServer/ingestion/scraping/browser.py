@@ -15,6 +15,7 @@ reasons on the 6 GB VM.
 import logging
 
 from django.conf import settings
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 logger = logging.getLogger("ingestion")
@@ -24,10 +25,59 @@ logger = logging.getLogger("ingestion")
 CHROMIUM_ARGS = ["--disable-dev-shm-usage"]
 
 
+# A list longer than this is cut off, with a warning. One page a second is slow enough
+# not to bother the site.
+MAX_LIST_PAGES = 40
+_PAGE_PAUSE_MS = 1000
+
+_ITEMS_TEXT_JS = "sel => [...document.querySelectorAll(sel)].map(e => e.textContent).join('')"
+
+
+def _following_pages(page, item_selector: str, next_selector: str, timeout_ms: int) -> str:
+    """Click through a list that swaps its items in place; return the later pages' items.
+
+    A page that fails to load ends the list early and keeps what was read: the events
+    are in date order, so the next run picks up the rest.
+    """
+    html = ""
+    for _ in range(MAX_LIST_PAGES - 1):
+        link = page.query_selector(next_selector)
+        if link is None:
+            return html
+        before = page.evaluate(_ITEMS_TEXT_JS, item_selector)
+        page.wait_for_timeout(_PAGE_PAUSE_MS)
+        try:
+            # A script click, so a cookie banner over the link can't block it.
+            link.evaluate("e => e.click()")
+            page.wait_for_function(
+                f"([sel, before]) => {{ const now = ({_ITEMS_TEXT_JS})(sel);"
+                " return now && now !== before; }",
+                arg=[item_selector, before],
+                timeout=timeout_ms,
+            )
+        except PlaywrightError:
+            logger.warning("Stopped early in the list at %s", page.url, exc_info=True)
+            return html
+        html += page.eval_on_selector_all(
+            item_selector, "items => items.map(e => e.outerHTML).join('')"
+        )
+    if page.query_selector(next_selector) is not None:
+        logger.warning("%s has more than %d pages; the rest was not read", page.url, MAX_LIST_PAGES)
+    return html
+
+
 def render_page(
-    url: str, *, wait_selector: str | None = None, timeout_ms: int | None = None
+    url: str,
+    *,
+    wait_selector: str | None = None,
+    next_selector: str | None = None,
+    timeout_ms: int | None = None,
 ) -> str:
-    """Render a page with headless Chromium and return its HTML. Returns "" on any error."""
+    """Render a page with headless Chromium and return its HTML. Returns "" on any error.
+
+    `next_selector` (a list's "next page" link, used with `wait_selector`) also reads the
+    pages behind it; their items are added to the end of the returned HTML.
+    """
     effective_timeout = timeout_ms if timeout_ms is not None else settings.INGEST_SCRAPER_TIMEOUT_MS
     try:
         with sync_playwright() as p:
@@ -44,7 +94,10 @@ def render_page(
                 page.goto(url, wait_until="domcontentloaded", timeout=effective_timeout)
                 if wait_selector:
                     page.wait_for_selector(wait_selector, timeout=effective_timeout)
-                return page.content()
+                html = page.content()
+                if wait_selector and next_selector:
+                    html += _following_pages(page, wait_selector, next_selector, effective_timeout)
+                return html
             finally:
                 browser.close()
     except Exception:

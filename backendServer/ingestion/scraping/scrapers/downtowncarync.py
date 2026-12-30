@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 from lxml import html as lxml_html
 
-from ingestion.scraping.scrapers.base import RawEventData, Scraper
+from ingestion.scraping.scrapers.base import RawEventData, Scraper, next_month_url
 
 logger = logging.getLogger("ingestion")
 
@@ -58,6 +58,9 @@ class DowntowncarynScraper(Scraper):
     url = "https://downtowncarync.org/events/"
     name = "Downtown Cary, NC"
     source_type = "http"
+
+    def more_urls(self, now: datetime) -> list[str]:
+        return [next_month_url("https://downtowncarync.org/events/month/", now)]
 
     def extract(self, html: str) -> list[RawEventData]:
         tree = lxml_html.fromstring(html)
