@@ -6,6 +6,7 @@ Deep-dive guides beyond the root-level docs. Each file is a focused reference on
 |-----|---------|--------------|
 | [broadcast.md](broadcast.md) | **Source of truth** for the broadcast subsystem: routing, adapters, worker, access codes, manual-review handoff, env, commands | Working on `broadcast/`, `broadcastWeb/`, or the extension |
 | [ingestion-pipeline.md](ingestion-pipeline.md) | End-to-end walkthrough of the poll → standardize → stage → publish flow | Working on `ingestion/` or the cron pipeline |
+| [adding-sources.md](adding-sources.md) | Plain-language steps for checking event sources, turning dead ones off and adding new ones in production (`list_sources`, `sync_sources`) | Adding a source, or finding out why one stopped |
 | [safety-scoring.md](safety-scoring.md) | How `safety_scorer.py` works and threshold tuning | Adjusting safety scoring or ingestion quality |
 | [devtools-ingestion-playground.md](devtools-ingestion-playground.md) | Plan for the dev-only ingestion playground (`devtools/`): replaying feeds through the poll → publish pipeline locally | Building or debugging ingestion tooling |
 | [ingestion-monitoring.md](ingestion-monitoring.md) | The `/devtools/monitor` funnel dashboard: bucket semantics, health-level thresholds, `SourceRun` statuses, the dry-run probe endpoint, prod read-only safety, and a triage runbook; also the beat scheduler `last_run_at` persistence-lag incident | Diagnosing a stuck or failing ingestion source, building on the monitor/probe, or investigating `manage.py healthcheck` beat staleness |

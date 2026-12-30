@@ -41,3 +41,9 @@ class IcsImporterTests(TestCase):
             created_again = fetch_ics_feed(self.source)
         self.assertEqual(created_again, [])
         self.assertEqual(RawEvent.objects.count(), 2)
+
+    def test_private_busy_blocks_are_not_events(self):
+        self.ics_text = self.ics_text.replace("SUMMARY:Test Concert", "SUMMARY:Busy")
+        with self._patched_fetch():
+            created = fetch_ics_feed(self.source)
+        self.assertEqual([event.raw_title for event in created], ["Farmers Market"])

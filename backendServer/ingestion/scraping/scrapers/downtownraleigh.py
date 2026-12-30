@@ -40,7 +40,7 @@ across polls.
 
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
@@ -153,6 +153,10 @@ class DowntownraleighScraper(Scraper):
                 except ValueError:
                     continue
                 start = naive.replace(tzinfo=_LOCAL_TZ)
+                # Over New Year the header reads "Dec 30 - Jan 5, 2027", so its year is
+                # wrong for the December rows. The feed only ever covers one week.
+                if start - timezone.now() > timedelta(days=180):
+                    start = start.replace(year=year - 1)
 
                 location = f"{venue}, Raleigh, NC" if venue else "Downtown Raleigh, NC"
                 source_uid = f"{href}#{start.date().isoformat()}" if href else ""
