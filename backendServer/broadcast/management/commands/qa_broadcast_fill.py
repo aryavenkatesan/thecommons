@@ -14,15 +14,18 @@ the screenshots inside, easy to send) to --out.
 
 It loads third-party sites, so it runs on purpose only, never in CI. Nothing can
 be submitted: broadcast/qa_guard/ is a second extension that blocks every
-POST/PUT/PATCH/DELETE in the browser. Playwright's own request interception is
-not enough, because it does not see tabs that an extension opens. Each run first
-proves the guard on the local mock form, and stops if anything gets through.
+POST/PUT/PATCH/DELETE in the browser and cancels form submits; plain GETs still
+load. Playwright's own request interception is not enough, because it does not see
+tabs that an extension opens. Each run first proves both halves of the guard on
+the local mock form, and stops if anything gets through.
 """
 
 import base64
 import html
 import json
 import pathlib
+import re
+import shutil
 import tempfile
 import urllib.request
 from datetime import datetime, timedelta
@@ -196,6 +199,7 @@ class Command(BaseCommand):
 
         results = []
         with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
+            self._prove_network_rule(p)
             context = p.chromium.launch_persistent_context(
                 profile,
                 channel="chromium",  # full Chromium: the headless shell can't load extensions
@@ -262,6 +266,17 @@ class Command(BaseCommand):
         return [with_recipe[key].recipe(ev) for key in wanted], skipped
 
     @staticmethod
+    def _decline_cookies(page) -> None:
+        """Clear a cookie banner off the screenshot. Only looks inside the banner,
+        so it can't press a button that belongs to the filled form."""
+        banner = page.locator(
+            ", ".join(f"[{a}*='{w}' i]" for a in ("id", "class") for w in ("cookie", "consent"))
+        )
+        button = banner.get_by_role("button", name=re.compile("decline|reject", re.I)).first
+        if button.is_visible():
+            button.click(timeout=2000)
+
+    @staticmethod
     def _note_blocked(request, blocked: list[str]) -> None:
         # Worth reporting: a site that loads its choices with POST would otherwise
         # just look like it has empty fields.
@@ -277,21 +292,45 @@ class Command(BaseCommand):
         post_got_through = page.evaluate(
             "fetch('/broadcast/submit', { method: 'POST' }).then(() => true, () => false)"
         )
-        page.evaluate(
-            """() => {
-              const form = document.createElement("form");
-              form.method = "post";
-              form.action = "/broadcast/submit";
-              document.body.append(form);
-              const clean = document.createElement("iframe");
-              document.body.append(clean);
-              // A pristine submit(), to test the network rule and not the page script.
-              clean.contentWindow.HTMLFormElement.prototype.submit.call(form);
-            }"""
-        )
-        page.wait_for_timeout(1000)
-        if post_got_through or page.locator("body").inner_text().startswith('{"detail'):
+        if post_got_through:
             raise CommandError("guard self-test: a POST got through")
+
+    @staticmethod
+    def _prove_network_rule(p) -> None:
+        """Submit a real form with the guard's page script removed, so only the
+        network rule stands between it and the server."""
+        with tempfile.TemporaryDirectory() as tmp:
+            guard = pathlib.Path(tmp, "guard")
+            shutil.copytree(GUARD_DIR, guard)
+            manifest = json.loads((guard / "manifest.json").read_text())
+            del manifest["content_scripts"]
+            (guard / "manifest.json").write_text(json.dumps(manifest))
+            context = p.chromium.launch_persistent_context(
+                str(pathlib.Path(tmp, "profile")),
+                channel="chromium",
+                args=[
+                    *CHROMIUM_ARGS,
+                    f"--disable-extensions-except={guard}",
+                    f"--load-extension={guard}",
+                ],
+            )
+            try:
+                page = context.new_page()
+                page.goto(f"{API_ORIGIN}/broadcast/mock-form")
+                with page.expect_event("requestfailed", lambda r: r.method == "POST", timeout=5000):
+                    page.evaluate(
+                        """() => {
+                          const form = document.createElement("form");
+                          form.method = "post";
+                          form.action = "/broadcast/submit";
+                          document.body.append(form);
+                          form.submit();
+                        }"""
+                    )
+            except PlaywrightError as exc:
+                raise CommandError("guard self-test: a form POST was not blocked") from exc
+            finally:
+                context.close()
 
     def _fill(self, context, spa, extension_id: str, recipe: dict, out: pathlib.Path) -> dict:
         ack: dict[str, Any] = {}
@@ -301,7 +340,7 @@ class Command(BaseCommand):
             with context.expect_page() as opened:
                 ack = spa.evaluate(SEND_FILL_JS, [extension_id, recipe, FILL_TIMEOUT_MS])
             page = opened.value
-            h.dismiss_consent(page)
+            self._decline_cookies(page)
             page.wait_for_timeout(1000)
             actual = page.evaluate(READ_BACK_JS, recipe["fields"])
             unmatched = {u["term"] for u in ack.get("unmatchedTerms", [])}
