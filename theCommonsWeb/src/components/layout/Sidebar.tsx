@@ -8,6 +8,7 @@ import type { FrontendEvent, TownOption } from '../../models/eventsModels';
 import type { AuthUser } from '../../models/authModels';
 import type { EventWindow } from '../../hooks/useEvents';
 import { useFacets } from '../../hooks/useFacets';
+import { DEFAULT_TIME_ZONE } from '../../lib/eventTime';
 
 type ViewMode = 'feed' | 'calendar';
 
@@ -119,6 +120,7 @@ export function Sidebar({
     const router = useRouter();
     const today = new Date();
     const formattedDate = today.toLocaleDateString('en-US', {
+        timeZone: DEFAULT_TIME_ZONE,
         weekday: 'long',
         month: 'long',
         day: 'numeric',
