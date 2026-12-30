@@ -8,7 +8,7 @@ from backend.permissions import BearerTokenAuthentication
 from newsletter.models import NewsletterSubscriber
 
 from .models import BusinessProfile, UserProfile
-from .serializers import BusinessProfileSerializer
+from .serializers import BusinessProfileSerializer, EditableProfileSerializer
 
 
 def _account_type(user_id):
@@ -131,6 +131,10 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
     if request.method == "PATCH":
         data = request.data
 
+        editable = EditableProfileSerializer(profile, data=data, partial=True)
+        if not editable.is_valid():
+            return Response(editable.errors, status=status.HTTP_400_BAD_REQUEST)
+
         if "email_preference" in data:
             pref = data["email_preference"].upper()
             if pref not in ("WEEKLY", "MONTHLY", "NEVER"):
@@ -154,11 +158,8 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
                 )
             profile.user_type = new_type
 
-        if "primary_city" in data:
-            profile.primary_city = data["primary_city"]
-
-        if "address" in data:
-            profile.address = data["address"]
+        for name, value in editable.validated_data.items():
+            setattr(profile, name, value)
 
         if "tags" in data:
             from events.models import Tag
@@ -188,8 +189,7 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
             "email": profile.user.email,
             "business_name": profile.user.name,
             "user_type": profile.user_type,
-            "primary_city": profile.primary_city,
-            "address": profile.address,
+            **EditableProfileSerializer(profile).data,
             "email_preference": profile.email_preference,
             "tags": [t.name for t in profile.tags.all()],
         }

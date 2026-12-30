@@ -60,10 +60,9 @@ There is a deliberate `accounts ↔ newsletter` coupling, not a boundary bug: `a
 writes a `NewsletterSubscriber` row (email-preference sync) and
 `newsletter._build_recipients` reads `accounts.UserProfile` (tag-filtered digests). Both
 directions are intentional and covered by each app's `test_isolation_fast.py` (which forbid
-reaching into `ingestion`/`broadcast`, not into each other or `events`). That guard covers
-`accounts` and `newsletter` only — `events` has no isolation test and does import
-`ingestion.models.StagedEvent` for the user-submission endpoints (see
-[`backendServer/AGENTS.md`](backendServer/AGENTS.md)).
+reaching into `ingestion`/`broadcast`, not into each other or `events`). The full
+who-may-import-whom table, including `events` → `ingestion.models.StagedEvent`, is enforced by
+`backend/tests/test_architecture_fast.py` (see [`backendServer/CLAUDE.md`](backendServer/CLAUDE.md)).
 
 ### Migration mechanics for the model moves
 
@@ -237,9 +236,13 @@ Manual entrypoints: `POST /api/cron/ingest` (`CRON_SECRET`) queues the pipeline;
 
 **Key files:** `broadcast/services.py`, `broadcast/worker.py`, `broadcast/runner.py`, `broadcast/routing.py`, `broadcast/adapters/`
 
-The broadcast subsystem pushes a single event out to multiple third-party community calendars via headless Playwright form-filling. It is deliberately **isolated** from `events/` (its `routing.py` must not import from `events`) and does **not** use Celery — it runs its own DB-backed queue worker.
+The broadcast subsystem pushes a single event out to multiple third-party community calendars. It is deliberately **isolated**: it imports from no other app.
 
-Flow: tier-based auth (Bearer JWT or access code, resolved by `broadcast/access.py`) → `preview` (build a `CanonicalEvent`, match adapters via `routing.eligible_targets`) → `submit` (create `BroadcastSubmission` + `BroadcastTarget`s) → `run_broadcast_worker` claims the job (`SELECT FOR UPDATE SKIP LOCKED`) → `runner.py` drives one Chromium session per target (no ORM inside `sync_playwright`) → per-site adapters fill and submit.
+**Primary path (live):** the SPA asks for a recipe per site (`POST /broadcast/direct-recipe`), the browser extension opens the form and fills it, and a person reviews and submits.
+
+**Secondary path (server-side Playwright, disabled in the SPA):** dispatched over Celery on a dedicated `broadcast` queue with a single worker.
+
+Secondary-path flow: tier-based auth (Bearer JWT or access code, resolved by `broadcast/access.py`) → `preview` (build a `CanonicalEvent`, match adapters via `routing.eligible_targets`) → `submit` (create `BroadcastSubmission` + `BroadcastTarget`s) → `process_broadcast_queue` (Celery) claims the job (`SELECT FOR UPDATE SKIP LOCKED`) → `runner.py` drives one Chromium session per target (no ORM inside `sync_playwright`) → per-site adapters fill and submit.
 
 **[docs/broadcast.md](docs/broadcast.md) is the single source of truth** for models, adapters, access codes, env vars, commands, and the manual-review handoff.
 

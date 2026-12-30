@@ -39,7 +39,7 @@ or slug lookup), not match against a baked-in list.
 
 Flag as a **blocker** any new import or reference to `django.contrib.auth.User` (or
 `from django.contrib.auth import get_user_model` used as a substitute for `BetterAuthUser`)
-in app code. This project uses `BetterAuthUser` (`events/models.py`) as the user identity
+in app code. This project uses `BetterAuthUser` (`accounts/models.py`) as the user identity
 model — `UserProfile` and `Event.created_by` both key to it. Direct use of Django's built-in
 `User` will produce incorrect auth behavior or broken FK joins.
 

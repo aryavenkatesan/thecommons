@@ -93,6 +93,8 @@ The imperative `fill_and_submit` is the source of truth for the headless path. A
 
 - `RecipeField(selector, type, resolve, required, label, hint, recipe_only)` — `resolve(ev)` returns a pre-formatted string (using the same `_helpers` formatters as the imperative code). `recipe_only=True` → exported in the recipe but skipped by the shared fill loop.
 - `SiteAdapter.recipe_fields`, `submit_selector`, `captcha_hint`, `recipe_field_specs(ev)` (override when the field set depends on the event), and `recipe(ev) -> dict`.
+- `RECIPE_FIELD_TYPES` — every type a recipe may use. `tests/test_site_contract_fast.py` keeps it equal to the extension's `HANDLERS` and the SPA's `RecipeFieldType`, and also checks `host_permissions`, `COMING_SOON` and the shared vocabularies.
+- `ExtensionOnlyAdapter` (`adapters/_generic.py`) — the base for new sites: recipe only, no server-side browser code. Steps: the `add-broadcast-site` skill.
 - `FILLABLE_TYPES = {text, textarea, date, time, select}` — what the shared loop (`_helpers.apply_specs`) fills. Widget types (`radio/checkbox/file/select2/terms/manual_widget`) are always emitted by `recipe()` even when empty.
 - Recipe-enabled sites so far: `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`. The remaining Tier-1 sites (`fun4raleighkids`, `chapelboro`, `explore_pittsboro`, `shop_pittsboro`) are login-gated, JS-only, or bot-blocked with no deterministic public form — their adapters carry no recipe and return `needs_manual` after detecting the login wall / captcha / missing form.
 
@@ -199,8 +201,8 @@ Auth: Bearer JWT or `X-Broadcast-Access-Code` header/body (resolved as a tier). 
 | `run_broadcast_worker [--once]` | Debug helper only — `--once` drains one submission via `worker.run_once()` without Celery. Not a service entrypoint; prod/dev dispatch goes through the `broadcast` Celery queue. |
 | `broadcast_dry_run --site --fixture` | Run one adapter dry against a fixture (`broadcast/fixtures/`) |
 | `capture_broadcast_form <site>` | Capture a live form's HTML/PNG for selector picking |
-| `check_recipes [--live]` | Audit recipe selectors offline; `--live` loads each real form (hits third-party sites — run deliberately) |
-| `scaffold_adapter --url --key` | Capture a new site's form controls into `adapters/_scaffold/` |
+| `check_recipes [--live] [--site KEY]` | Audit recipe selectors offline; `--live` loads each real form, or only `--site` (hits third-party sites — run deliberately) |
+| `scaffold_adapter --url --key` | Capture a new site's form controls into `adapters/_scaffold/`, with a recipe-based draft adapter |
 | `set_broadcast_access <email> <0\|1\|2>` | Grant or change a logged-in user's permanent broadcast tier |
 | `generate_access_code [--kind trial\|upgrade=trial] [--tier {0,1,2}] [--label TEXT] [--expires ISO8601 \| --trial-days N] [--uses N \| --unlimited]` | Create an access code row; prints the raw code once (never stored). Trial: tier forced 2, defaults unlimited uses + 3-day expiry. Upgrade: `--tier` settable, defaults 3 uses, no expiry. Same as the admin page at `/admin/broadcast/accesscode/add/` |
 | `list_access_codes` | List all codes (label, kind, tier, uses, active, expiry — never the raw code) |
@@ -244,7 +246,7 @@ See [DEPLOY.md](../DEPLOY.md) for the systemd unit.
 DJANGO_SETTINGS_MODULE=backend.settings.test uv run python manage.py test broadcast
 ```
 
-> **CI gap:** most `broadcast/tests/` files carry no `@tag`, and CI runs only `--tag=fast` / `--tag=db` — so these tests **do not run in CI** today. They run under a bare `manage.py test` locally. (If a stale Neon test-DB session blocks the drop, terminate it via `pg_terminate_backend` on `test_neondb`, or use `--keepdb`.)
+> All of these are tagged and run in CI. If a stale Neon test-DB session blocks the drop, terminate it via `pg_terminate_backend` on `test_neondb`, or use `--keepdb`.
 
 ## Local maps
 

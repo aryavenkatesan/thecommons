@@ -9,26 +9,10 @@ from django.test import SimpleTestCase, tag
 from broadcast.adapters import _helpers as h
 from broadcast.adapters import get_adapter
 from broadcast.adapters.abc11_community import Abc11CommunityAdapter
-from broadcast.adapters.base import RunContext
+from broadcast.adapters.base import RECIPE_FIELD_TYPES, RunContext
 from broadcast.schema import CanonicalEvent, event_from_submission
 
 RECIPE_KEYS = ["triangle_on_the_cheap", "triangle_weekender", "abc11_community", "chatham_arts"]
-
-VALID_TYPES = {
-    "text",
-    "textarea",
-    "date",
-    "time",
-    "select",
-    "radio",
-    "checkbox",
-    "file",
-    "select2",
-    "select2_multi",
-    "react_select",
-    "terms",
-    "manual_widget",
-}
 
 
 def _event(**over):
@@ -64,7 +48,7 @@ class RecipeShapeTest(SimpleTestCase):
             self.assertTrue(recipe["submit_selector"], f"{key} missing submit_selector")
             self.assertTrue(recipe["fields"], f"{key} has no fields")
             for field in recipe["fields"]:
-                self.assertIn(field["type"], VALID_TYPES)
+                self.assertIn(field["type"], RECIPE_FIELD_TYPES)
                 self.assertIsInstance(field["selector"], str)
                 self.assertIsInstance(field["value"], str)
                 self.assertIsInstance(field["required"], bool)
