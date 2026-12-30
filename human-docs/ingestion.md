@@ -274,6 +274,8 @@ went through the real publish flow. See Sharp Edges.
 | `manage.py ingest_events [--skip-* ] [--shard N/M]` | CLI | The full pipeline, runnable in parts — see Sharp Edges for `--shard` |
 | `manage.py cleanup_old_events` | CLI / called at the start of every pipeline run | Deletes past `RawEvent`/`StagedEvent` rows, preserving approved-but-unpublished ones |
 | `manage.py add_source --url --type --name [--scraper-key] [--prompt-suffix]` | CLI | Registers/updates one `EventSource` row |
+| `manage.py list_sources` | CLI, read-only | Every source, its last run, and what is wrong with it. Works in production, unlike the monitor page |
+| `manage.py sync_sources [--apply] [--batch N]` | CLI, plan only unless `--apply` | Turns off sources whose scraper was removed and adds missing ones from `ingestion/source_catalog.py`; see [adding-sources.md](../docs/adding-sources.md) |
 | `manage.py seed_sources [--force]` | CLI, dev-only unless forced | Projects the scraper registry into one `EventSource` row per scraper — for local testing, not prod |
 | `manage.py reopen_skipped_towns` | CLI, manual | Flips `skipped_no_town` rows back to `approved` once their town slug now resolves |
 | `/devtools/monitor`, `/devtools/probe` | Django staff, dev-only (404 in prod) | Funnel/health dashboard and a per-source dry-run probe — see [`docs/ingestion-monitoring.md`](../docs/ingestion-monitoring.md) |

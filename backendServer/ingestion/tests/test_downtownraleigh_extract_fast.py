@@ -97,3 +97,22 @@ class DowntownraleighExtractTests(SimpleTestCase):
 
     def test_no_rows_yields_no_events(self):
         self.assertEqual(DowntownraleighScraper().extract("<html><body>nope</body></html>"), [])
+
+    @mock.patch("ingestion.scraping.scrapers.downtownraleigh.timezone.now")
+    def test_week_spanning_new_year_gets_the_right_year_on_both_sides(self, mock_now):
+        """The header carries only the end year: "Dec 30 - Jan 5, 2027" (live 2026-12-30)."""
+        mock_now.return_value = timezone.make_aware(datetime(2026, 12, 30))
+        row = (
+            '<div class="bbq-row"><div class="bbqdate-month">{}</div>'
+            '<div class="bbqdate-day">{}</div><div class="bbq-row-list"><ul><li>'
+            '<a href="/do/x"><div class="lnk-primary">Show</div>'
+            '<div class="lnk-secondary">8pm / Venue</div></a></li></ul></div></div>'
+        )
+        html = (
+            '<div><div class="bbq-results-header-middle">Dec 30 &ndash; Jan 5, 2027</div>'
+            f"{row.format('Dec', 31)}{row.format('Jan', 1)}</div>"
+        )
+        self.assertEqual(
+            [e.start.date().isoformat() for e in DowntownraleighScraper().extract(html)],
+            ["2026-12-31", "2027-01-01"],
+        )
