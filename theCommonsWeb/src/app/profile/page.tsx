@@ -118,7 +118,8 @@ export default function ProfilePage() {
         if (!token) return;
         setError(null);
         saveMutation.mutate({
-            email_preference: selectedFreq,
+            // Left out unless changed here, so saving can't undo an unsubscribe made by email.
+            ...(selectedFreq !== profile?.email_preference && { email_preference: selectedFreq }),
             personalize_digest: personalize,
             tags: [...selectedTags],
             primary_city: selectedCity,

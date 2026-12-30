@@ -226,3 +226,42 @@ class PersonalizedDigestEmailTests(TestCase):
         with mock.patch(SEND, return_value=True) as send:
             tasks.send_one_digest("old@example.com", [], "tok", "WEEKLY")
         send.assert_called_once()
+
+
+@tag("db")
+class DigestSettingAndSubscriptionTests(TestCase):
+    def patch(self, user, body):
+        with mock.patch(
+            "backend.jwt_auth.verify_better_auth_jwt", return_value={"sub": str(user.id)}
+        ):
+            return self.client.patch(
+                reverse("auth-me"),
+                body,
+                content_type="application/json",
+                headers={"Authorization": "Bearer t"},
+            )
+
+    def test_saving_the_profile_keeps_an_unsubscribe_made_by_email(self):
+        user = make_reader(email_preference="WEEKLY")
+        NewsletterSubscriber.objects.filter(email=user.email).update(is_active=False)
+
+        response = self.patch(user, {"personalize_digest": False})
+
+        self.assertEqual(response.json()["email_preference"], "NEVER")
+        self.assertFalse(NewsletterSubscriber.objects.get(email=user.email).is_active)
+
+    def test_saving_the_profile_keeps_a_subscription_made_on_the_public_form(self):
+        user = make_reader(email_preference="NEVER")
+
+        response = self.patch(user, {"personalize_digest": False})
+
+        self.assertEqual(response.json()["email_preference"], "WEEKLY")
+        self.assertTrue(NewsletterSubscriber.objects.get(email=user.email).is_active)
+
+    def test_changing_the_frequency_still_changes_the_subscription(self):
+        user = make_reader()
+        self.patch(user, {"email_preference": "NEVER"})
+        self.assertFalse(NewsletterSubscriber.objects.get(email=user.email).is_active)
+        self.patch(user, {"email_preference": "MONTHLY"})
+        subscriber = NewsletterSubscriber.objects.get(email=user.email)
+        self.assertEqual((subscriber.is_active, subscriber.frequency), (True, "MONTHLY"))
