@@ -11,7 +11,7 @@ src/
 │   ├── page.tsx                   #   Home feed/calendar (client)
 │   ├── globals.css                #   Design tokens (CSS vars) + newspaper utilities
 │   ├── about/ post/ profile/ dashboard/   # Pages (see Routes)
-│   ├── (portal)/                  #   Standalone auth portal: signin/join/forgot-password (see Auth)
+│   ├── (portal)/                  #   Standalone auth portal: signin/join/forgot-password/verify-email (see Auth)
 │   ├── auth/                      #   Legacy redirect shims → portal (login/signup/page.tsx; AuthFlow + google-popup removed)
 │   ├── events/[uuid]/             #   Event detail (server, generateMetadata) + not-found
 │   └── api/auth/                  #   [...all]/route.ts (Better Auth)
@@ -45,6 +45,7 @@ src/
 | `/signin` | `app/(portal)/signin/page.tsx` | client (`PortalShell`) | Portal sign-in |
 | `/join` | `app/(portal)/join/page.tsx` | client (`PortalShell`) | Portal create-account (email + password + confirm) |
 | `/forgot-password` | `app/(portal)/forgot-password/page.tsx` | client | Password reset request |
+| `/verify-email` | `app/(portal)/verify-email/page.tsx` | client | Where the emailed confirmation link lands: confirmed, or request a new link |
 | `/events/[uuid]` | `app/events/[uuid]/page.tsx` | server (async) | Event detail (OpenGraph) |
 | `/api/auth/[...all]` | `app/api/auth/[...all]/route.ts` | route | Better Auth handler |
 

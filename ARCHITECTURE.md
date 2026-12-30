@@ -206,7 +206,12 @@ Every service that needs a user to authenticate redirects into the portal with `
 `src/lib/auth.ts` defines `databaseHooks.user.create.after`, which inserts a matching `public.events_userprofile` row whenever Better Auth creates a user — so every account has a Django profile. The table name is a historical artifact: the `UserProfile` model now lives in `accounts/models.py`, but its `db_table` was pinned to `events_userprofile` by a state-only migration, so the physical table (and this INSERT) is unchanged.
 
 ### Account creation is password-required
-Signup collects **email + password + confirm** in one step on `/join`, via Better Auth's standard `emailAndPassword` flow (`autoSignIn: true` in `src/lib/auth.ts`) — `signUp.email` creates the Better Auth user + `credential` account and signs the user in immediately; the `databaseHook` fires as usual. There is no passwordless/email-only path and no separate set-password step. **No email verification for MVP.**
+Signup collects **email + password + confirm** in one step on `/join`, via Better Auth's standard `emailAndPassword` flow (`autoSignIn: true` in `src/lib/auth.ts`) — `signUp.email` creates the Better Auth user + `credential` account and signs the user in immediately; the `databaseHook` fires as usual. There is no passwordless/email-only path and no separate set-password step.
+
+**Email confirmation never blocks sign-in.** Sign-up also emails a 24-hour confirmation link (`emailVerification` in `src/lib/auth.ts`, sent through `src/lib/send-email.ts` without holding up the request). The link lands on `/verify-email`, which returns the person to their `redirect_to` via `resolveRedirect`. Until `neon_auth.user."emailVerified"` is true, `VerifyEmailPusher` shows signed-in people a dismissible notice with a resend button. `requireEmailVerification` is deliberately unset: setting it would lock out existing accounts that never confirmed.
+
+### Attempt limits
+Better Auth limits attempts per visitor address in production builds: 3 per 10 seconds for sign-in and sign-up, 3 per 60 seconds for password-reset and confirmation emails (`rateLimit.customRules`). The address comes only from `X-Real-IP`, which nginx sets from Cloudflare's `CF-Connecting-IP`; `X-Forwarded-For` can be invented by the visitor. A request with no `X-Real-IP` is not limited. Counts are in memory, so they assume one `nextjs` container.
 
 ### Google sign-in — DISABLED
 Commented out in `src/lib/auth.ts`. The client popup flow that used to live at `src/app/auth/google-popup/` was removed along with the rest of the pre-portal embedded auth UI; re-enabling Google sign-in needs a new post-OAuth account-type step built into the portal. Revisit later.
@@ -284,6 +289,7 @@ The main site is **Next.js 16 App Router**. Root layout (`src/app/layout.tsx`) w
 | `/signin` | `app/(portal)/signin/page.tsx` | client (`PortalShell` + `SignInForm`) | Portal sign-in |
 | `/join` | `app/(portal)/join/page.tsx` | client (`PortalShell` + `JoinForm`) | Portal create-account (email + password + confirm) |
 | `/forgot-password` | `app/(portal)/forgot-password/page.tsx` | client | Password reset request |
+| `/verify-email` | `app/(portal)/verify-email/page.tsx` | client | Where the emailed confirmation link lands |
 | `/events/[uuid]` | `app/events/[uuid]/page.tsx` | server (async) | Event detail (`generateMetadata` + OpenGraph) |
 | `/api/auth/[...all]` | `app/api/auth/[...all]/route.ts` | route | Better Auth handler |
 

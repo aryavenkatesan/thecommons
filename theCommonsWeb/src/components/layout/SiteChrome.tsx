@@ -5,8 +5,9 @@ import { Header } from './Header';
 import { Footer } from './Footer';
 import { MessageStackBanner } from './MessageStackBanner';
 import { DigestCTAPusher } from './DigestCTAPusher';
+import { VerifyEmailPusher } from './VerifyEmailPusher';
 
-const PORTAL_PATHS = ['/signin', '/join', '/forgot-password', '/reset-password'];
+const PORTAL_PATHS = ['/signin', '/join', '/forgot-password', '/reset-password', '/verify-email'];
 
 export function SiteChrome({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
@@ -27,6 +28,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
                 Skip to content
             </a>
             <MessageStackBanner />
+            <VerifyEmailPusher />
             <DigestCTAPusher delaySeconds={15} />
             <Header />
             {children}

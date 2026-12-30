@@ -5,6 +5,7 @@ import { jwt } from 'better-auth/plugins';
 import { sql } from 'drizzle-orm';
 import { db } from './db';
 import * as schema from './auth-schema';
+import { sendEmail } from './send-email';
 
 const BASE_TRUSTED_ORIGINS = [
     'https://thecommons.town',
@@ -24,6 +25,8 @@ const extraOrigins = (process.env.BETTER_AUTH_TRUSTED_ORIGINS ?? '')
 // Cross-origin callers (broadcastWeb, in dev or prod) need those set
 // explicitly; see the route handler in app/api/auth/[...all]/route.ts.
 export const TRUSTED_ORIGINS = [...BASE_TRUSTED_ORIGINS, ...extraOrigins];
+
+const VERIFICATION_LINK_HOURS = 24;
 
 const cookieDomain = process.env.BETTER_AUTH_COOKIE_DOMAIN;
 
@@ -46,6 +49,12 @@ export const auth = betterAuth({
     // cookieDomain is only set in prod (.thecommons.town); in dev it is unset so
     // cookies remain localhost-scoped and SameSite=Lax (the better-auth default).
     advanced: {
+        // Attempt limits count per visitor address. Better Auth defaults to
+        // X-Forwarded-For, whose first entry the visitor can invent, so a new value
+        // per request dodged the limit. nginx overwrites X-Real-IP on every request
+        // (deploy/nginx/thecommons.conf); backend/settings/prod.py trusts it too.
+        // No fallback header: that would reopen the hole.
+        ipAddress: { ipAddressHeaders: ['x-real-ip'] },
         database: { generateId: 'uuid' },
         ...(cookieDomain
             ? {
@@ -54,64 +63,60 @@ export const auth = betterAuth({
               }
             : {}),
     },
+    // Better Auth's own defaults, restated so they are visible here (window in
+    // seconds). Enforced in production builds only. Counts live in this process's
+    // memory, which is right while there is one nextjs container; running more
+    // needs shared storage, or each container allows the full limit.
+    rateLimit: {
+        customRules: {
+            '/sign-in/email': { window: 10, max: 3 },
+            '/sign-up/email': { window: 10, max: 3 },
+            '/request-password-reset': { window: 60, max: 3 },
+            '/send-verification-email': { window: 60, max: 3 },
+        },
+    },
     emailAndPassword: {
         enabled: true,
         autoSignIn: true,
         // Suite 39: Suite 38 made accounts password-required and removed
         // passwordless sign-in, stranding pre-existing passwordless accounts.
-        // This is the rollover path back to a usable account. Sent directly
-        // via Brevo's transactional API (the same provider events/email_service.py
-        // uses on the backend) — there's no frontend email-send helper to reuse.
-        // Best-effort: a Brevo failure here must not surface as a request error,
-        // since Better Auth already responds with a neutral "check your email"
-        // message regardless of whether the account exists.
+        // This is the rollover path back to a usable account. Better Auth responds
+        // with a neutral "check your email" message whether or not the account
+        // exists, and sendEmail never throws, so a Brevo failure stays in the logs.
         sendResetPassword: async ({ user, url }) => {
-            const apiKey = process.env.BREVO_API_KEY;
-            if (!apiKey) {
-                console.error('[auth] sendResetPassword: BREVO_API_KEY is not set — cannot send email');
-                return;
-            }
-            try {
-                const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-                    method: 'POST',
-                    headers: {
-                        'api-key': apiKey,
-                        'content-type': 'application/json',
-                    },
-                    body: JSON.stringify({
-                        sender: {
-                            name: 'The Commons',
-                            // Must be a Brevo-validated sender — either a verified address or
-                            // one at an authenticated domain (thecommons.town was authenticated
-                            // 2026-08-17). An unvalidated sender is rejected downstream and
-                            // silently dropped; see the res.ok note below.
-                            email: process.env.DIGEST_FROM_EMAIL ?? 'digest@thecommons.town',
-                        },
-                        to: [{ email: user.email }],
-                        subject: 'Reset your Commons password',
-                        htmlContent:
-                            '<p>Someone requested a password reset for your Commons account.</p>' +
-                            `<p><a href="${url}">${url}</a></p>` +
-                            '<p>If you did not request this, you can safely ignore this email — ' +
-                            'your password will not change.</p>',
-                    }),
-                });
-                // A 2xx here means Brevo *accepted* the message, not that it sent it.
-                // Rejections (unvalidated sender, blocked recipient) happen later during
-                // async processing and never surface on this response — on 2026-08-17 every
-                // reset email was being dropped for an unvalidated sender while this branch
-                // stayed silent. So log the messageId on success too: it's the only handle
-                // for correlating a request against Brevo's event log, which is where the
-                // real outcome lives (GET /v3/smtp/statistics/events?email=<recipient>).
-                if (!res.ok) {
-                    console.error('[auth] sendResetPassword: Brevo send failed', res.status, await res.text());
-                } else {
-                    const { messageId } = (await res.json().catch(() => ({}))) as { messageId?: string };
-                    console.info('[auth] sendResetPassword: Brevo accepted message', messageId ?? '(no id)');
-                }
-            } catch (err) {
-                console.error('[auth] sendResetPassword: Brevo send threw', err);
-            }
+            await sendEmail({
+                label: 'sendResetPassword',
+                to: user.email,
+                subject: 'Reset your Commons password',
+                html:
+                    '<p>Someone requested a password reset for your Commons account.</p>' +
+                    `<p><a href="${url}">${url}</a></p>` +
+                    '<p>If you did not request this, you can safely ignore this email — ' +
+                    'your password will not change.</p>',
+            });
+        },
+    },
+    // Every new account is sent a confirmation link, but nothing is withheld until it
+    // is opened: `emailAndPassword.requireEmailVerification` is deliberately unset.
+    // Setting it would lock out every existing account that never confirmed, so it
+    // must wait until these emails are known to arrive.
+    emailVerification: {
+        sendOnSignUp: true,
+        autoSignInAfterVerification: true,
+        expiresIn: VERIFICATION_LINK_HOURS * 60 * 60,
+        // Deliberately not awaited: sign-up runs inside a DB transaction, and a slow
+        // email provider must not hold up or fail account creation.
+        sendVerificationEmail: async ({ user, url }) => {
+            void sendEmail({
+                label: 'sendVerificationEmail',
+                to: user.email,
+                subject: 'Confirm your email for The Commons',
+                html:
+                    '<p>Please confirm this is your email address for The Commons.</p>' +
+                    `<p><a href="${url}">Confirm my email</a></p>` +
+                    `<p>The link works for ${VERIFICATION_LINK_HOURS} hours. If you did not create ` +
+                    'an account, do not open it; you can ignore this email.</p>',
+            });
         },
     },
     // Google sign-in temporarily disabled — revisit later. It returned
