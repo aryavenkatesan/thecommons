@@ -48,3 +48,6 @@ broadcast-extension.zip
 
 # Local docker-compose bind-mount targets (docker-compose.override.yml)
 .local-dev/
+
+# Written by Chrome when it loads the QA guard extension
+backendServer/broadcast/qa_guard/_metadata/

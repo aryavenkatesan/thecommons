@@ -200,6 +200,7 @@ Auth: Bearer JWT or `X-Broadcast-Access-Code` header/body (resolved as a tier). 
 | `broadcast_dry_run --site --fixture` | Run one adapter dry against a fixture (`broadcast/fixtures/`) |
 | `capture_broadcast_form <site>` | Capture a live form's HTML/PNG for selector picking |
 | `check_recipes [--live]` | Audit recipe selectors offline; `--live` loads each real form (hits third-party sites — run deliberately) |
+| `qa_broadcast_fill [--site KEY] [--self-test]` | Fill each live form with the real extension, submitting blocked, and write a screenshot report (see [devin-qa.md](devin-qa.md)) |
 | `scaffold_adapter --url --key` | Capture a new site's form controls into `adapters/_scaffold/` |
 | `set_broadcast_access <email> <0\|1\|2>` | Grant or change a logged-in user's permanent broadcast tier |
 | `generate_access_code [--kind trial\|upgrade=trial] [--tier {0,1,2}] [--label TEXT] [--expires ISO8601 \| --trial-days N] [--uses N \| --unlimited]` | Create an access code row; prints the raw code once (never stored). Trial: tier forced 2, defaults unlimited uses + 3-day expiry. Upgrade: `--tier` settable, defaults 3 uses, no expiry. Same as the admin page at `/admin/broadcast/accesscode/add/` |

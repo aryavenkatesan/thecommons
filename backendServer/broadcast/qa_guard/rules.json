@@ -1,0 +1,15 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "urlFilter": "*",
+      "requestMethods": ["post", "put", "patch", "delete"],
+      "resourceTypes": [
+        "main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object",
+        "xmlhttprequest", "ping", "csp_report", "media", "websocket", "other"
+      ]
+    }
+  }
+]
