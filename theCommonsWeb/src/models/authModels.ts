@@ -5,6 +5,7 @@ export interface AuthUser {
     email: string;
     business_name: string;
     user_type: UserType;
+    email_verified: boolean;
 }
 
 export interface LoginPayload {
@@ -16,4 +17,6 @@ export interface SignupPayload {
     email: string;
     password: string;
     user_type?: UserType;
+    /** Where the emailed confirmation link lands. */
+    callbackURL?: string;
 }

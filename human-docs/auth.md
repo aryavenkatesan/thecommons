@@ -41,7 +41,7 @@
   - Wiring a new authenticated endpoint, or explaining a 401 vs. 403 to a bug reporter → §4.
   - `DJANGO_ENV` misconfiguration, the passwordless-account rollover, or the `UUIDField` history
     → §5.
-  - What's still unverified or unfinished (Google sign-in, email verification, prod nginx) → §6.
+  - What's still unverified or unfinished (Google sign-in, enforcing email verification, prod nginx) → §6.
 
 **Note:** We've set it up like this to make auth easily extensible to other new
 applications. A new app can use its own subdomain but route all the auth back to this
@@ -379,10 +379,13 @@ those tables would be wrong in a way that matters if they ever try to reason abo
 - **Whether the passwordless-rollover email has actually been sent to production users is not
   verifiable from the repository.** See Sharp edge 4 — the wiring is confirmed done, the send is
   not confirmed either way.
-- **No email verification.** Signup doesn't gate on a verified email for MVP (`emailAndPassword`
-  has no `requireEmailVerification`, and there's no verify-email route in
-  `theCommonsWeb/src/app`). Confirmed by absence rather than by finding an explicit "no
-  verification" flag — worth a second look if this doc is read much later than its date above.
+- **Email confirmation is requested, not required.** Signing up sends a confirmation link and
+  signs the person in straight away. Opening the link lands on `/verify-email`, marks the
+  address confirmed and returns them to the app they came from. Until then a notice with a
+  "Send a new link" button appears on the main site (not on the broadcast site). So someone can
+  still use an address they don't own. Closing that gap means setting `requireEmailVerification`
+  in `auth.ts`, which would also lock out every existing account that never confirmed; don't do
+  it until confirmation emails are known to arrive.
 - **Google sign-in is fully wired in Better Auth's config but commented out**
   (`socialProviders.google` in `auth.ts`), and the client-side popup flow that used to call it
   was deleted along with the pre-portal auth UI. Re-enabling it needs a new post-OAuth

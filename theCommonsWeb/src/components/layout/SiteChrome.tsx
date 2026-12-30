@@ -6,8 +6,9 @@ import { Header } from './Header';
 import { Footer } from './Footer';
 import { MessageStackBanner } from './MessageStackBanner';
 import { DigestCTAPusher } from './DigestCTAPusher';
+import { VerifyEmailPusher } from './VerifyEmailPusher';
 
-const PORTAL_PATHS = ['/signin', '/join', '/forgot-password', '/reset-password'];
+const PORTAL_PATHS = ['/signin', '/join', '/forgot-password', '/reset-password', '/verify-email'];
 
 export function SiteChrome({ towns, children }: { towns: TownOption[]; children: React.ReactNode }) {
     const pathname = usePathname();
@@ -28,6 +29,7 @@ export function SiteChrome({ towns, children }: { towns: TownOption[]; children:
                 Skip to content
             </a>
             <MessageStackBanner />
+            <VerifyEmailPusher />
             <DigestCTAPusher delaySeconds={15} />
             <Header />
             {children}
