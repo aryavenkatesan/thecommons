@@ -74,27 +74,6 @@ def _build_recipients(frequency: str) -> list[dict]:
     return recipients
 
 
-def profiles_missing_from_digest() -> list[tuple[str, str]]:
-    """Return (email, frequency) for profiles that ask for a digest but have no
-    subscriber row, so never get one even though their profile page says they do.
-
-    Any existing row wins, active or not: an inactive one means they unsubscribed
-    through the manage link, which doesn't touch the profile.
-    """
-    from accounts.models import UserProfile
-    from newsletter.models import NewsletterSubscriber
-
-    listed = {e.lower() for e in NewsletterSubscriber.objects.values_list("email", flat=True)}
-    missing = {}
-    for profile in UserProfile.objects.filter(
-        email_preference__in=NewsletterSubscriber.Frequency.values
-    ).select_related("user"):
-        email = (profile.user.email or "").strip().lower()
-        if email and email not in listed:
-            missing[email] = profile.email_preference
-    return sorted(missing.items())
-
-
 def send_digest(frequency: str) -> dict:
     """Send the weekly or monthly digest to all active subscribers.
 
