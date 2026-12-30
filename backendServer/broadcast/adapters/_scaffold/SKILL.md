@@ -25,6 +25,7 @@ Reference: `broadcast/schema.py` (the event fields available), `broadcast/routin
    | multi-line text | `textarea` |
    | date or time box | `date` / `time` |
    | plain dropdown | `select` (the recipe value must be the option's entry in `option_values`, not its visible text) |
+   | plain list that takes several choices | `select_multi` (option values, comma-separated) |
    | tick box | `checkbox` |
    | "I agree" box | `terms` |
    | image upload | `file`, with `ev.image_url` |

@@ -26,9 +26,9 @@ It spans four places:
 
 The browser extension is the default submission path. The SPA requests a recipe per site from the backend, messages the extension, which opens the calendar form in a new tab and fills all fields. The client reviews the prefilled form, solves any captcha, and clicks Submit themselves — giving full visibility into what's being sent.
 
-**Recipe-enabled sites (extension autofill works):** `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`.
+**Recipe-enabled sites (extension autofill works):** `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`, `discover_durham`, `spectrum_news`, `fun4raleighkids`.
 
-**Login-gated sites (coming soon):** `fun4raleighkids`, `chapelboro`, `explore_pittsboro`, `shop_pittsboro`. These require an account login before any form appears; they are greyed out in the SPA with "coming soon". Their adapters carry no recipe.
+**Login-gated sites (coming soon):** `chapelboro`, `explore_pittsboro`, `shop_pittsboro`. These require an account login before any form appears; they are greyed out in the SPA with "coming soon". Their adapters carry no recipe.
 
 ### Secondary: Oneshot / server-side Playwright (disabled in SPA)
 
@@ -77,12 +77,13 @@ Lifecycle ops are idempotent and reuse existing target rows: `retry_targets`, `s
 
 **Key files:** `broadcast/adapters/__init__.py` (registry), `broadcast/adapters/base.py` (contract), `broadcast/adapters/_helpers.py` (shared form-fill helpers).
 
-The registry maps `site_key → adapter`. Ten Tier-1 real adapters plus a mock:
+The registry maps `site_key → adapter`. Twelve Tier-1 real adapters plus a mock:
 
 ```
 triangle_on_the_cheap   triangle_weekender   abc11_community   visit_raleigh
 fun4raleighkids         chapelboro           explore_pittsboro  chatham_chamber
-shop_pittsboro          chatham_arts         _mock (gated by BROADCAST_ENABLE_MOCK)
+shop_pittsboro          chatham_arts         discover_durham    spectrum_news
+_mock (gated by BROADCAST_ENABLE_MOCK)
 ```
 
 `base.py` defines the `SiteAdapter` contract, `RunContext`, `TargetResult`, and `Eligibility` (locality × category sets). The mock adapter (`_mock.py`) drives a local `_mock_form.html` for CI/dev.
@@ -96,7 +97,7 @@ The imperative `fill_and_submit` is the source of truth for the headless path. A
 - `RECIPE_FIELD_TYPES` — every type a recipe may use. `tests/test_site_contract_fast.py` keeps it equal to the extension's `HANDLERS` and the SPA's `RecipeFieldType`, and also checks `host_permissions`, `COMING_SOON` and the shared vocabularies.
 - `ExtensionOnlyAdapter` (`adapters/_generic.py`) — the base for new sites: recipe only, no server-side browser code. Steps: the `add-broadcast-site` skill.
 - `FILLABLE_TYPES = {text, textarea, date, time, select}` — what the shared loop (`_helpers.apply_specs`) fills. Widget types (`radio/checkbox/file/select2/terms/manual_widget`) are always emitted by `recipe()` even when empty.
-- Recipe-enabled sites so far: `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`. The remaining Tier-1 sites (`fun4raleighkids`, `chapelboro`, `explore_pittsboro`, `shop_pittsboro`) are login-gated, JS-only, or bot-blocked with no deterministic public form — their adapters carry no recipe and return `needs_manual` after detecting the login wall / captcha / missing form.
+- Recipe-enabled sites so far: `abc11_community`, `triangle_on_the_cheap`, `triangle_weekender`, `visit_raleigh`, `chatham_arts`, `chatham_chamber`, `discover_durham`, `spectrum_news`, `fun4raleighkids`. The remaining Tier-1 sites (`chapelboro`, `explore_pittsboro`, `shop_pittsboro`) are login-gated, JS-only, or bot-blocked with no deterministic public form — their adapters carry no recipe and return `needs_manual` after detecting the login wall / captcha / missing form.
 
 Recipe JSON shape (served by `GET /broadcast/jobs/<id>/manual/<site_key>`):
 

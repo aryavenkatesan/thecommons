@@ -1,7 +1,6 @@
 import type { PreviewResult } from "../models/broadcastModels";
 
 export const COMING_SOON = new Set([
-  "fun4raleighkids",
   "chapelboro",
   "explore_pittsboro",
   "shop_pittsboro",

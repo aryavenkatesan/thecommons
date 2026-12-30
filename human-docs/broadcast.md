@@ -190,8 +190,8 @@ sequenceDiagram
    becomes a real event on The Commons itself, going through the identical LLM
    standardize/dedupe/safety-score pipeline described in `ingestion.md` — but a failure there
    never blocks or surfaces as an error in the preview step.
-5. **Not every eligible-looking site gets this treatment.** Four Tier-1 sites
-   (`fun4raleighkids`, `chapelboro`, `explore_pittsboro`, `shop_pittsboro`) require a login
+5. **Not every eligible-looking site gets this treatment.** Three Tier-1 sites
+   (`chapelboro`, `explore_pittsboro`, `shop_pittsboro`) require a login
    before any form appears, or are otherwise not deterministically fillable — their adapters
    carry no recipe at all, and `SitePicker` in the SPA greys them out with "coming soon" instead
    of letting a partner select them.

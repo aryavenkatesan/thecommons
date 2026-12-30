@@ -74,6 +74,7 @@ READ_BACK_JS = """
   }
   if (["radio", "checkbox", "terms"].includes(type)) return el.checked ? "checked" : "";
   if (type === "file") return el.files && el.files.length ? el.files[0].name : "";
+  if (type === "select_multi") return [...el.selectedOptions].map((o) => o.value).join();
   if (type.startsWith("select2")) return el.nextElementSibling?.innerText || "";
   if (type === "react_select") {
     return (el.closest("[class*='control']") || el.parentElement).innerText;
@@ -155,6 +156,8 @@ def check_field(field: dict, actual: str | None, unmatched: set[str]) -> dict:
         terms = [wanted] if kind == "select2" else wanted.split(",")
         shown = all(_squash(t) in _squash(actual) for t in terms if t.strip() not in unmatched)
         status = "ok" if shown else "different"
+    elif kind == "select_multi":
+        status = "ok" if set(wanted.split(",")) == set(actual.split(",")) else "different"
     elif kind == "froala":
         status = "ok" if _squash(wanted) in _squash(actual) else "different"
     else:
