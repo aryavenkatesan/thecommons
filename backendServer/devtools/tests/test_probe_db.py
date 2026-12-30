@@ -12,6 +12,7 @@ from ingestion.importers.errors import (
     REFUSAL_UNKNOWN_SCRAPER_KEY,
 )
 from ingestion.models import EventSource, RawEvent, StagedEvent
+from ingestion.scraping.scrapers.base import Scraper
 
 try:
     from ingestion.models import SourceRun
@@ -67,7 +68,7 @@ class _FakeScraperItem:
         self.source_url = ""
 
 
-class _FakeScraper:
+class _FakeScraper(Scraper):
     key = "fake"
     wait_selector = None
 

@@ -22,6 +22,7 @@ from ingestion.importers.source_run import (
 from ingestion.models import EventSource
 from ingestion.scraping.browser import render_page
 from ingestion.scraping.scrapers import get_scraper
+from ingestion.scraping.scrapers.base import RawEventData, Scraper
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,19 @@ def _fetch_via_http(url: str) -> str:
         raise SourceRefused(REFUSAL_EMPTY_FETCH, f"{cause} from {url}") from exc
 
 
+def read_items(scraper: Scraper, html: str, fetch_html: Callable[[str], str]) -> list[RawEventData]:
+    """The events on a source's first page (`html`) and on any extra pages it names."""
+    items = scraper.extract(html)
+    for url in scraper.more_urls(timezone.now()):
+        # The first page already worked, and some sites answer 404 for a month with
+        # nothing in it, so a missing extra page isn't a failure.
+        try:
+            items += scraper.extract(fetch_html(url) or "<html></html>")
+        except SourceRefused as exc:
+            logger.info("No extra page for %s: %s", scraper.key, exc)
+    return items
+
+
 def fetch_scraper_source(source: EventSource, *, limit: int | None = None) -> NewEvents:
     """Render a scraper-type source's page with a headless browser, then extract
     and save events. See `_ingest_with_scraper` for the shared body.
@@ -86,9 +100,10 @@ def fetch_scraper_source(source: EventSource, *, limit: int | None = None) -> Ne
     assert source.source_type == "scraper", "Source must be scraper type"
     scraper = get_scraper(source.scraper_key)
     wait_selector = getattr(scraper, "wait_selector", None) if scraper else None
+    next_selector = getattr(scraper, "next_selector", None) if scraper else None
 
     def fetch_html(url: str) -> str:
-        return render_page(url, wait_selector=wait_selector)
+        return render_page(url, wait_selector=wait_selector, next_selector=next_selector)
 
     return _ingest_with_scraper(source, fetch_html, limit=limit)
 
@@ -128,14 +143,7 @@ def _ingest_with_scraper(
         raise SourceRefused(REFUSAL_EMPTY_FETCH, source.url)
 
     # PHASE 2: pure extraction (no ORM, no browser).
-    items = scraper.extract(html)
-    for url in scraper.more_urls(timezone.now()):
-        # The first page already worked, and some sites answer 404 for a month with
-        # nothing in it, so a missing extra page isn't a failure.
-        try:
-            items += scraper.extract(fetch_html(url) or "<html></html>")
-        except SourceRefused as exc:
-            logger.info("No extra page for %s: %s", source.name, exc)
+    items = read_items(scraper, html, fetch_html)
     if limit is not None:
         items = items[:limit]
 

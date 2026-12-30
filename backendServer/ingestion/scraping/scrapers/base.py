@@ -40,6 +40,10 @@ class Scraper:
     # XHR that fires after "domcontentloaded" (e.g. a widget that calls a REST
     # API on mount) — plain server-rendered pages can leave this None.
     wait_selector: str | None = None
+    # CSS selector for the list's "next page" link, for a list that swaps its items in
+    # place. It must stop matching on the last page. Needs `wait_selector` to match the
+    # items themselves.
+    next_selector: str | None = None
 
     def more_urls(self, now: datetime) -> list[str]:
         """Extra pages to read after `url`, for a site that lists one month at a time."""
