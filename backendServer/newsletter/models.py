@@ -21,6 +21,18 @@ class NewsletterSubscriber(models.Model):
         return f"{self.email} ({self.frequency})"
 
 
+def digest_frequency(email: str) -> str:
+    """What this address actually receives: WEEKLY, MONTHLY or NEVER.
+
+    UserProfile.email_preference can lag behind, since the public form and the
+    manage link only change the subscriber row.
+    """
+    subscriber = NewsletterSubscriber.objects.filter(
+        email__iexact=(email or "").strip(), is_active=True
+    ).first()
+    return subscriber.frequency if subscriber else "NEVER"
+
+
 class InterestScore(models.Model):
     """How much one reader's recent activity leans toward a town, tag or venue.
 

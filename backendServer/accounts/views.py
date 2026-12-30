@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from backend.permissions import BearerTokenAuthentication
-from newsletter.models import NewsletterSubscriber
+from newsletter.models import NewsletterSubscriber, digest_frequency
 from newsletter.personalization import forget_activity
 
 from .models import BusinessProfile, UserProfile
@@ -184,8 +184,10 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
         if not profile.personalize_digest:
             forget_activity(profile)
 
+        # Only when asked to: any other save must not undo an unsubscribe made
+        # from the link in an email.
         email = (profile.user.email or "").strip().lower()
-        if email:
+        if email and "email_preference" in data:
             if profile.email_preference in ("WEEKLY", "MONTHLY"):
                 NewsletterSubscriber.objects.update_or_create(
                     email=email,
@@ -201,7 +203,7 @@ def me(request):  # noqa: C901  # multi-field profile PATCH; complexity is inher
             "business_name": profile.user.name,
             "user_type": profile.user_type,
             **EditableProfileSerializer(profile).data,
-            "email_preference": profile.email_preference,
+            "email_preference": digest_frequency(profile.user.email),
             "personalize_digest": profile.personalize_digest,
             "tags": [t.name for t in profile.tags.all()],
         }
