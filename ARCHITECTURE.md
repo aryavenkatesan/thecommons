@@ -280,6 +280,7 @@ The main site is **Next.js 16 App Router**. Root layout (`src/app/layout.tsx`) w
 | `/post` | `app/post/page.tsx` | client | Submit an event (auth-gated) |
 | `/profile` | `app/profile/page.tsx` | client | Edit profile, digest prefs, security section |
 | `/dashboard` | `app/dashboard/page.tsx` | client | Manage submitted events + business listing |
+| `/partners` | `app/partners/page.tsx` | client | Find Partners: venue-only directory of published business listings |
 | `/auth`, `/auth/login`, `/auth/signup` | `app/auth/{page,login/page,signup/page}.tsx` | server redirect shim | Legacy entry points — map old `?redirect=`/`?intent=` to `redirect_to` and bounce into the portal (`/join` or `/signin`) |
 | `/signin` | `app/(portal)/signin/page.tsx` | client (`PortalShell` + `SignInForm`) | Portal sign-in |
 | `/join` | `app/(portal)/join/page.tsx` | client (`PortalShell` + `JoinForm`) | Portal create-account (email + password + confirm) |

@@ -9,6 +9,12 @@ export interface BusinessProfile {
     is_published: boolean;
 }
 
+export interface BusinessFilters {
+    q: string;             // matches the business name only
+    tag: string;
+    service_area: string;  // town slug
+}
+
 export interface BusinessPayload {
     business_name: string;
     description: string;

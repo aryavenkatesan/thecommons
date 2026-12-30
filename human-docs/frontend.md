@@ -231,6 +231,7 @@ form.
 | `/post` | `app/post/page.tsx` | client | Form visible to anyone; submission gated (see §2.3) | Multi-step event submission |
 | `/profile` | `app/profile/page.tsx` | client | Yes | Edit town/tags/digest prefs; business/venue variant shows read-only identity + security notice |
 | `/dashboard` | `app/dashboard/page.tsx` | client | Yes, and only `user_type` BUSINESS/VENUE | Manage submitted events, account settings, business listing |
+| `/partners` | `app/partners/page.tsx` | client | Yes, and only `user_type` VENUE (Django enforces it with a 403) | Find Partners: search and filter published business listings, see contact details |
 | `/auth`, `/auth/login`, `/auth/signup` | `app/auth/{page,login/page,signup/page}.tsx` | server redirect | No | Legacy links; map old `?redirect=`/`?intent=` params to `redirect_to` and bounce into the portal |
 | `/signin` | `app/(portal)/signin/page.tsx` + `SignInForm` | client | No (redirects away if already signed in) | Portal sign-in |
 | `/join` | `app/(portal)/join/page.tsx` + `JoinForm` | client | No | Portal create-account (email + password + confirm, one step) |
@@ -267,9 +268,10 @@ specifically so no component has to know the Django wire format.
 | `useMessageStack` / `MessageStackProvider` | `hooks/useMessageStack.tsx` | One-at-a-time banner queue (digest CTA, etc.) — plain React state, not TanStack Query | — |
 | `useToggleSet<T>` | `hooks/useToggleSet.ts` | Generic multi-select toggle (used for tags, towns, business tags/service-area) | — |
 | `useClickOutside` | `hooks/useClickOutside.ts` | Outside-click handler for dropdowns/menus | — |
+| `useDebouncedValue<T>` | `hooks/useDebouncedValue.ts` | Delays a fast-changing value (directory search box) | — |
 | `eventService` | `services/eventService.ts` | Events CRUD, staged-event CRUD, `BackendEvent → FrontendEvent` mapping | — (consumed by the hooks/pages above) |
 | `profileService` | `services/profileService.ts` | `GET/PATCH /auth/me`; `fetchWithRetry` for Neon cold-starts | consumed under `['profile', ...]` |
-| `businessService` | `services/businessService.ts` | `/businesses...` CRUD for business listings | consumed under `['business','me',token]` (dashboard-only, `queryKey:` inline, no dedicated hook) |
+| `businessService` | `services/businessService.ts` | `/businesses...` CRUD for business listings | consumed under `['business','me',token]` (dashboard) and `['businesses',token,filters]` (`/partners`); `queryKey:` inline, no dedicated hook |
 | `newsletterService` | `services/newsletterService.ts` | Public subscribe/manage endpoints — intentionally never sends an auth token | consumed by `NewsletterSignup`/`ManageForm` directly, not via a shared hook |
 
 Ad hoc query keys that aren't owned by a shared hook — because the pages that use them are the
