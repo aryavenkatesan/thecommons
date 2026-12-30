@@ -8,7 +8,8 @@ class Command(BaseCommand):
     help = (
         "Add accounts whose profile asks for a digest but who have no subscriber row. "
         "Shows the counts only, unless --apply is given. Sends nothing itself, but the "
-        "accounts it adds get the next scheduled digest."
+        "accounts it adds get the next scheduled digest. Signups from 2026-05-13 to "
+        "2026-06-06 were set to WEEKLY without being asked, so get a decision first."
     )
 
     def add_arguments(self, parser):

@@ -235,7 +235,9 @@ only means Brevo accepted a message; a rejected sender shows up later, in Brevo'
 
 `backfill_digest_subscribers [--apply]` adds accounts whose profile says `WEEKLY`/`MONTHLY` but
 who have no `NewsletterSubscriber` row. Digests read only
-subscriber rows, so those accounts get nothing. Without `--apply` it only prints counts.
+subscriber rows, so those accounts get nothing. Without
+`--apply` it only prints counts. Decide before applying: signups from 2026-05-13 to 2026-06-06
+were set to `WEEKLY` automatically, without being asked. The default is now `NEVER`.
 
 ### 3. Data model
 

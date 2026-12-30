@@ -134,8 +134,9 @@ class UserProfile(models.Model):
         MONTHLY = "MONTHLY", "Monthly"
         NEVER = "NEVER", "Never"
 
+    # Off until the person asks: a digest preference nobody chose isn't consent.
     email_preference = models.CharField(
-        max_length=20, choices=EmailFrequency.choices, default=EmailFrequency.WEEKLY
+        max_length=20, choices=EmailFrequency.choices, default=EmailFrequency.NEVER
     )
 
     tags = models.ManyToManyField(Tag, related_name="users", blank=True)
