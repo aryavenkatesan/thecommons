@@ -1,24 +1,110 @@
 import hashlib
 import logging
 import re
-from datetime import date, datetime
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta
 
+import recurring_ical_events
 import requests
 from django.conf import settings
 from django.utils import timezone
-from icalendar import Calendar
+from icalendar import Calendar, Component
 
-from ingestion.importers.source_run import poll_sources_with_run_tracking
-from ingestion.models import EventSource, RawEvent
+from ingestion.importers.source_run import (
+    NewEvents,
+    poll_sources_with_run_tracking,
+    save_events,
+)
+from ingestion.models import EventSource
+from ingestion.scraping.scrapers.base import RawEventData
 
 logger = logging.getLogger(__name__)
 
 
-def fetch_ics_feed(source: EventSource) -> list[RawEvent]:  # noqa: C901  # ICS parsing; complexity is inherent to datetime handling
+# How far ahead to list a repeating event. Each date becomes its own event and its own
+# AI call, and later dates are picked up as they come into range.
+RECURRING_HORIZON = timedelta(days=60)
+
+
+def _aware(value: date | datetime) -> datetime:
+    """All-day dates become midnight; naive times are read in the project time zone."""
+    if not isinstance(value, datetime):
+        value = datetime.combine(value, datetime.min.time())
+    return timezone.make_aware(value) if timezone.is_naive(value) else value
+
+
+def _occurrences(cal: Calendar, now: datetime) -> Iterator[tuple[Component, str]]:
+    """Every event in the feed with its stable id, repeating ones once per date.
+
+    A repeating event is one entry dated when the series *began*, so reading entries
+    alone drops every series that started before today.
     """
-    Fetch an ICS feed URL, parse events, and save as RawEvent records.
-    Returns list of newly created RawEvents.
-    """
+    entries = [c for c in cal.walk("VEVENT") if c.get("DTSTART") is not None]
+    series = {
+        str(c.get("UID", "")): _aware(c["DTSTART"].dt)
+        for c in entries
+        if c.get("RRULE") or c.get("RDATE")
+    }
+
+    for entry in entries:
+        uid = str(entry.get("UID", ""))
+        if uid in series:
+            continue
+        if not uid:
+            title = str(entry.get("SUMMARY", "Untitled Event"))
+            uid = hashlib.sha256(f"{title}{entry['DTSTART'].dt}".encode()).hexdigest()
+        yield entry, uid
+
+    if not series:
+        return
+    expanded = recurring_ical_events.of(cal, skip_bad_series=True)
+    for entry in expanded.between(now, now + RECURRING_HORIZON):
+        uid = str(entry.get("UID", ""))
+        if uid not in series:
+            continue
+        # The date it was scheduled for, so moving one date doesn't import it again.
+        original = _aware((entry.get("RECURRENCE-ID") or entry["DTSTART"]).dt)
+        # The first date keeps the bare id it had before repeats were read.
+        yield entry, uid if original == series[uid] else f"{uid}#{original.date().isoformat()}"
+
+
+def parse_ics(text: str) -> list[RawEventData]:
+    """Upcoming events in an ICS feed. No database, so the devtools probe shares it."""
+    now = timezone.now()
+    events = []
+    for entry, uid in _occurrences(Calendar.from_ical(text), now):
+        title = str(entry.get("SUMMARY", "Untitled Event"))
+        # What Google Calendar publishes in place of a private event's details.
+        if title == "Busy":
+            continue
+
+        start = _aware(entry["DTSTART"].dt)
+        if start < now:
+            continue
+
+        description = str(entry.get("DESCRIPTION", ""))
+        # Prefer the ICS URL property, else the first link in the description.
+        source_url = str(entry.get("URL", ""))
+        if not source_url.startswith(("http://", "https://")):
+            url_match = re.search(r'https?://[^\s<>"\']+', description)
+            source_url = url_match.group(0) if url_match else ""
+
+        events.append(
+            RawEventData(
+                title=title,
+                start=start,
+                end=_aware(entry["DTEND"].dt) if entry.get("DTEND") else None,
+                description=description,
+                location=str(entry.get("LOCATION", "")),
+                source_url=source_url,
+                source_uid=uid,
+            )
+        )
+    return events
+
+
+def fetch_ics_feed(source: EventSource) -> NewEvents:
+    """Fetch an ICS feed and save its upcoming events. Returns the new RawEvents."""
     assert source.source_type == "ics", "Source must be ICS type"
 
     response = requests.get(
@@ -27,90 +113,7 @@ def fetch_ics_feed(source: EventSource) -> list[RawEvent]:  # noqa: C901  # ICS 
         headers={"User-Agent": settings.INGEST_SCRAPER_USER_AGENT},
     )
     response.raise_for_status()
-
-    cal = Calendar.from_ical(response.text)
-    new_events = []
-
-    for component in cal.walk():
-        if component.name != "VEVENT":
-            continue
-
-        raw_title = str(component.get("SUMMARY", "Untitled Event"))
-        # What Google Calendar publishes in place of a private event's details.
-        if raw_title == "Busy":
-            continue
-
-        raw_description = str(component.get("DESCRIPTION", ""))
-        raw_location = str(component.get("LOCATION", ""))
-
-        # Get the UID for dedup
-        uid = str(component.get("UID", ""))
-        if not uid:
-            uid = hashlib.sha256(f"{raw_title}{component.get('DTSTART').dt}".encode()).hexdigest()
-
-        # Parse start/end times
-        dtstart = component.get("DTSTART")
-        dtend = component.get("DTEND")
-
-        if dtstart is None:
-            continue
-
-        raw_start_datetime = dtstart.dt
-        raw_end_datetime = dtend.dt if dtend else None
-
-        # Convert date objects to datetime (all-day events)
-        if isinstance(raw_start_datetime, date) and not isinstance(raw_start_datetime, datetime):
-            raw_start_datetime = datetime.combine(raw_start_datetime, datetime.min.time())
-            raw_start_datetime = timezone.make_aware(raw_start_datetime)
-        elif timezone.is_naive(raw_start_datetime):
-            raw_start_datetime = timezone.make_aware(raw_start_datetime)
-
-        if raw_end_datetime:
-            if isinstance(raw_end_datetime, date) and not isinstance(raw_end_datetime, datetime):
-                raw_end_datetime = datetime.combine(raw_end_datetime, datetime.min.time())
-                raw_end_datetime = timezone.make_aware(raw_end_datetime)
-            elif timezone.is_naive(raw_end_datetime):
-                raw_end_datetime = timezone.make_aware(raw_end_datetime)
-
-        # Skip past events
-        if raw_start_datetime < timezone.now():
-            continue
-
-        # Get URL: first try the ICS URL property, then extract from description
-        raw_url = str(component.get("URL", ""))
-        source_url = raw_url if raw_url.startswith(("http://", "https://")) else ""
-        if not source_url:
-            # Extract first https URL from description
-            url_match = re.search(r'https?://[^\s<>"\']+', raw_description)
-            if url_match:
-                source_url = url_match.group(0)
-
-        # Create or skip (unique_together handles dedup)
-        raw_event, created = RawEvent.objects.get_or_create(
-            source=source,
-            source_uid=uid,
-            defaults={
-                "raw_title": raw_title[:500],
-                "raw_description": raw_description,
-                "raw_location": raw_location[:500],
-                "raw_start_datetime": raw_start_datetime,
-                "raw_end_datetime": raw_end_datetime,
-                "source_url": source_url[:500] if source_url else "",
-            },
-        )
-
-        if created:
-            new_events.append(raw_event)
-            logger.info(f"Imported: {raw_title}")
-        else:
-            logger.debug(f"Skipped (already exists): {raw_title}")
-
-    # Update last_polled
-    source.last_polled = timezone.now()
-    source.save(update_fields=["last_polled"])
-
-    logger.info(f"Imported {len(new_events)} new events from {source.name}")
-    return new_events
+    return save_events(source, parse_ics(response.text))
 
 
 def poll_all_ics_sources(shard: tuple[int, int] | None = None):

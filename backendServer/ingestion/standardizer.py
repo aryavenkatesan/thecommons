@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from django.conf import settings
 from google import genai
 
+from ingestion.health import note_ai_result
 from ingestion.models import RawEvent, StagedEvent
 from ingestion.scraping.browser import render_page
 
@@ -147,7 +148,7 @@ def fetch_page_text(url: str, max_chars: int = 6000, *, use_browser: bool = Fals
         return ""
 
 
-def _generate_json(client, prompt: str, *, log_label: str = "") -> dict:
+def generate_json(client, prompt: str, *, log_label: str = "") -> dict:
     """Send `prompt` to Gemini, trying each model in the flash-lite -> flash ->
     pro fallback chain in turn (with 503 retries) until one returns parseable
     JSON.
@@ -284,7 +285,7 @@ def standardize_event(raw_event: RawEvent, prompt_suffix: str = "") -> StagedEve
     if prompt_suffix:
         prompt += f"\n\nADDITIONAL SOURCE-SPECIFIC INSTRUCTIONS:\n{prompt_suffix}\n"
 
-    data = _generate_json(client, prompt, log_label=raw_event.raw_title)
+    data = generate_json(client, prompt, log_label=raw_event.raw_title)
 
     valid_tags = [t for t in (data.get("tags") or []) if t in VALID_TAGS]
 
@@ -329,7 +330,8 @@ def standardize_all_unprocessed(source=None, prompt_suffix=None):
     unprocessed = RawEvent.objects.filter(processed=False)
     if source:
         unprocessed = unprocessed.filter(source=source)
-    count = 0
+    count = failed = 0
+    last_error = ""
 
     for raw_event in unprocessed:
         try:
@@ -337,6 +339,10 @@ def standardize_all_unprocessed(source=None, prompt_suffix=None):
             count += 1
         except Exception as e:
             logger.error(f"Failed to standardize '{raw_event.raw_title}': {e}")
+            failed += 1
+            last_error = str(e.__cause__ or e)
 
+    if count or failed:
+        note_ai_result("standardize", failed, last_error)
     logger.info(f"Standardized {count} events")
     return count

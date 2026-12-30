@@ -7,6 +7,7 @@ browser, and no network.
 
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 
 @dataclass
@@ -40,5 +41,20 @@ class Scraper:
     # API on mount) — plain server-rendered pages can leave this None.
     wait_selector: str | None = None
 
+    def more_urls(self, now: datetime) -> list[str]:
+        """Extra pages to read after `url`, for a site that lists one month at a time."""
+        return []
+
     def extract(self, html: str) -> list[RawEventData]:
         raise NotImplementedError
+
+
+def next_month_url(base: str, now: datetime) -> str:
+    """The Events Calendar (WordPress) address of the month after `now`.
+
+    Its month page stops at the end of the month, so without this a source goes
+    nearly empty in the last days of every month.
+    """
+    local = now.astimezone(ZoneInfo("America/New_York"))
+    year, month = (local.year + 1, 1) if local.month == 12 else (local.year, local.month + 1)
+    return f"{base}{year}-{month:02d}/"

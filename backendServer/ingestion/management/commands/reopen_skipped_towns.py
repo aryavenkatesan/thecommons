@@ -2,29 +2,32 @@ import logging
 
 from django.core.management.base import BaseCommand
 
-from events.models import Town
 from ingestion.models import StagedEvent
+from ingestion.services import resolve_town
 
 logger = logging.getLogger(__name__)
 
 
 class Command(BaseCommand):
     help = (
-        "Reopen StagedEvents that were skipped for having no matching Town "
-        "(status=skipped_no_town) whose town slug now resolves to a real Town row. "
-        "Run this once after adding coverage for a new town (a new Town row, or an "
-        "alias fix) — publish_all_approved no longer retries skipped rows on its "
-        "own, so a coverage change is inert until this command flips them back to "
-        "'approved' for the next publish run to pick up."
+        "Reopen StagedEvents skipped for having no matching Town (status=skipped_no_town) "
+        "whose town, or whose source's default town, now resolves to a real Town row. "
+        "Run this once after adding a Town, or after setting a source's default town: "
+        "publish_all_approved doesn't retry skipped rows on its own. It flips them back "
+        "to 'approved' for the next publish run to pick up."
     )
 
     def handle(self, *args, **options):
-        candidates = list(StagedEvent.objects.filter(status="skipped_no_town"))
+        candidates = list(
+            StagedEvent.objects.filter(status="skipped_no_town").select_related(
+                "raw_event__source__default_town"
+            )
+        )
         reopened = 0
 
         for staged in candidates:
-            town_slug = staged.town.lower().replace(" ", "-") if staged.town else None
-            if not town_slug or not Town.objects.filter(slug=town_slug).exists():
+            source = staged.raw_event.source if staged.raw_event else None
+            if resolve_town(staged.town, source.default_town if source else None) is None:
                 continue
             staged.status = "approved"
             staged.save(update_fields=["status"])

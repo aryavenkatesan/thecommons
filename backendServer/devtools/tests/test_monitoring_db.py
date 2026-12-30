@@ -990,7 +990,7 @@ class SourceHealthIntegrationTests(TestCase):
         # raw/latest-created_at query (35.4) + 1 for the un-windowed all-time
         # published-Event-by-source_name query (36.6) + 1 for the single
         # recent-runs fetch + 1 for the `resolve_source_runs_state()` probe
-        # that gates it = 9 total.
+        # that gates it + 1 for `source_signals` + 1 for `last_imports` = 11 total.
         #
         # The invariant under test is unchanged: still *independent of source
         # count*, still no N+1. The availability probe is a fixed O(1) cost
@@ -999,7 +999,7 @@ class SourceHealthIntegrationTests(TestCase):
         # `ingestion_sourcerun` (see monitoring.resolve_source_runs_state).
         # Both all-time queries are the same shape: one grouped query over
         # every source in the call regardless of source count, not one per source.
-        with self.assertNumQueries(9):
+        with self.assertNumQueries(11):
             collector_summary("default", self.start, self.end)
 
     def test_direct_published_all_time_query_is_one_query_regardless_of_source_count(self):
@@ -1015,11 +1015,11 @@ class SourceHealthIntegrationTests(TestCase):
                 poll_interval_hours=24,
             )
 
-        # Same 9 queries as `test_raw_events_recent_runs_fetched_in_single_query`
+        # Same 11 queries as `test_raw_events_recent_runs_fetched_in_single_query`
         # (that test's breakdown doesn't depend on source_type) + 1 for the
         # direct published_all_time count (40.1), gated on there being any
         # direct sources in this call at all — still independent of how many.
-        with self.assertNumQueries(10):
+        with self.assertNumQueries(12):
             broadcast_inbound_summary("default", self.start, self.end)
 
     def test_passing_runs_state_skips_the_availability_probe(self):
@@ -1044,8 +1044,8 @@ class SourceHealthIntegrationTests(TestCase):
             status="ok",
         )
 
-        # The same 9 queries as the test above, minus the availability probe.
-        with self.assertNumQueries(8):
+        # The same 11 queries as the test above, minus the availability probe.
+        with self.assertNumQueries(10):
             collector_summary("default", self.start, self.end, runs_state=RUNS_AVAILABLE)
 
 

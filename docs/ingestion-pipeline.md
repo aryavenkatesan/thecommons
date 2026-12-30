@@ -64,10 +64,11 @@ Runs automatically at the start of every pipeline run before any new events are 
    - `DTSTART` / `DTEND` → start/end datetimes (converted to UTC-aware)
    - `UID` → unique identifier (or SHA256 hash of title+start if missing)
    - `URL` or regex-extracted URL from description → `source_url`
-5. Skip events whose start time is in the past.
-6. Save each event as a `RawEvent` with `processed=False`.
+5. Expand repeating events into one event per date, up to 60 days ahead. The first date keeps the plain UID; later ones are `UID#YYYY-MM-DD`.
+6. Skip events whose start time is in the past.
+7. Save each event as a `RawEvent` with `processed=False`.
    - Unique constraint on `(source, source_uid)` prevents re-importing the same event.
-7. Update `EventSource.last_polled = now()`.
+8. Update `EventSource.last_polled = now()`.
 
 ---
 

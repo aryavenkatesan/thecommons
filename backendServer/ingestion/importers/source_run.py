@@ -6,16 +6,69 @@ this — see the "no circular import" guardrail in ticket 32.4.
 """
 
 import logging
+import re
 import traceback as traceback_module
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 
 from django.utils import timezone
 
-from ingestion.importers.errors import SourceRefused
+from ingestion.importers.errors import NO_UPCOMING_EVENTS, SourceRefused
 from ingestion.models import EventSource, RawEvent, SourceRun
+from ingestion.scraping.scrapers.base import RawEventData
 
 logger = logging.getLogger(__name__)
+
+_QUERY_RE = re.compile(r"\?[^\s'\")]+=[^\s'\")]*")
+
+
+def redact_urls(text: str) -> str:
+    """Drop query strings, which can carry a feed's access key, from an error message."""
+    return _QUERY_RE.sub("", text)
+
+
+# The daily run starts at a fixed time but each source finishes a little later, so a
+# source on a 24h interval is always a few minutes "early" the next day. Without this
+# it was skipped every other day.
+_EARLY_HOURS = 2
+
+
+class NewEvents(list):
+    """The newly created RawEvents, plus how many upcoming events the site listed.
+
+    Without `fetched`, "listed 50, all already imported" (healthy) and "listed none"
+    (possibly broken) both look like zero new events.
+    """
+
+    def __init__(self, *, fetched: int):
+        super().__init__()
+        self.fetched = fetched
+
+
+def save_events(source: EventSource, items: list[RawEventData]) -> NewEvents:
+    """Save what a source listed, skipping anything already imported from it."""
+    new_events = NewEvents(fetched=len({item.source_uid for item in items}))
+    for item in items:
+        raw_event, created = RawEvent.objects.get_or_create(
+            source=source,
+            source_uid=item.source_uid,
+            defaults={
+                "raw_title": item.title[:500],
+                "raw_description": item.description,
+                "raw_location": item.location[:500],
+                "raw_start_datetime": item.start,
+                "raw_end_datetime": item.end,
+                "source_url": item.source_url[:500],
+            },
+        )
+        if created:
+            new_events.append(raw_event)
+
+    source.last_polled = timezone.now()
+    source.save(update_fields=["last_polled"])
+
+    logger.info(f"Imported {len(new_events)} new events from {source.name}")
+    return new_events
 
 
 def _safe_create_run(**kwargs) -> SourceRun | None:
@@ -74,7 +127,7 @@ def record_source_run(source: EventSource, *, trigger: str = SourceRun.TRIGGER_C
         _safe_finish_run(
             run,
             status="refused",
-            error_message=message,
+            error_message=redact_urls(message),
             finished_at=timezone.now(),
         )
         raise
@@ -83,8 +136,8 @@ def record_source_run(source: EventSource, *, trigger: str = SourceRun.TRIGGER_C
             run,
             status="failed",
             error_class=type(exc).__name__,
-            error_message=str(exc),
-            traceback=traceback_module.format_exc(),
+            error_message=redact_urls(str(exc)),
+            traceback=redact_urls(traceback_module.format_exc()),
             finished_at=timezone.now(),
         )
         raise
@@ -108,7 +161,7 @@ def record_skipped_run(
 
 def poll_sources_with_run_tracking(
     sources: Iterable[EventSource],
-    fetch: Callable[[EventSource], list[RawEvent]],
+    fetch: Callable[[EventSource], NewEvents],
 ) -> int:
     """Shared body of `poll_all_ics_sources`/`poll_all_scraper_sources`.
 
@@ -123,7 +176,7 @@ def poll_sources_with_run_tracking(
     for source in sources:
         if source.last_polled:
             hours_since = (timezone.now() - source.last_polled).total_seconds() / 3600
-            if hours_since < source.poll_interval_hours:
+            if hours_since < source.poll_interval_hours - _EARLY_HOURS:
                 logger.debug(f"Skipping {source.name} (polled {hours_since:.1f}h ago)")
                 record_skipped_run(source)
                 continue
@@ -133,6 +186,10 @@ def poll_sources_with_run_tracking(
                 new_events = fetch(source)
                 if run is not None:
                     run.items_new = len(new_events)
+                    run.items_fetched = new_events.fetched
+                    run.items_duplicate = new_events.fetched - len(new_events)
+                    if not new_events.fetched:
+                        run.error_message = NO_UPCOMING_EVENTS
                 total_new += len(new_events)
         except SourceRefused as exc:
             logger.warning(f"Refused to poll {source.name}: {exc}")

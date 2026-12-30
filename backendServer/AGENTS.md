@@ -108,7 +108,7 @@ Auth: `—` public · `user` Better Auth JWT · `key` `THE_COMMONS_API_KEY` · `
 | GET | `/api/cron/ingest` | CRON_SECRET | Queue ingestion pipeline |
 | POST | `/api/events/publish-approved` | key | Queue bulk publish |
 | POST | `/api/events/direct-submit` | JWT optional | Direct host event submission (broadcast SPA) |
-| GET/POST | `/admin/docs/pipeline-docs/` · `/admin/docs/admin-docs/` · `/admin/docs/publish-approved/` | staff | Pipeline/admin docs pages + publish-approved button |
+| GET/POST | `/admin/docs/pipeline-docs/` · `/admin/docs/admin-docs/` · `/admin/docs/publish-approved/` · `/admin/docs/pipeline-health/` | staff | Pipeline/admin docs pages, publish-approved button, live ingestion health (`ingestion/health.py`) |
 
 ### broadcast (`broadcast/urls.py`)
 

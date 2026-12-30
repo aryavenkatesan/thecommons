@@ -64,7 +64,7 @@ Event location: {location_name}
 
 ## Model selection and retries
 
-Tries models in order: `gemini-2.5-flash-lite` → `gemini-2.5-flash` → `gemini-2.5-pro`. For each model it retries up to 3 times on 503/UNAVAILABLE with exponential backoff (1s, 2s, 4s). If all three models fail, `score_event()` raises `RuntimeError` and `score_all_unscored()` logs the error and continues to the next event.
+Tries models in order: `gemini-2.5-flash-lite` → `gemini-2.5-flash` → `gemini-2.5-pro`. For each model it retries up to 3 times on 503/UNAVAILABLE with exponential backoff (1s, 2s, 4s); any other error moves straight to the next model. If all three models fail, `score_event()` raises `RuntimeError` and `score_all_unscored()` logs the error and continues to the next event.
 
 ## Known limitations
 

@@ -84,9 +84,9 @@ def publish_all_approved(source=None, force_town=None):  # noqa: C901  # inheren
                 # override for this run) still wins when both are set.
                 fallback = force_town
                 if fallback is None and staged.raw_event_id and staged.raw_event:
-                    source = staged.raw_event.source
-                    if source is not None:
-                        fallback = source.default_town
+                    event_source = staged.raw_event.source
+                    if event_source is not None:
+                        fallback = event_source.default_town
                 town_obj = resolve_town(staged.town, fallback)
                 if town_obj is None:
                     # Terminal-ish status, not a delete: `skipped_no_town` rows

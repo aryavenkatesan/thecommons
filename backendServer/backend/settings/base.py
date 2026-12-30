@@ -223,9 +223,19 @@ UNFOLD: dict[str, Any] = {
                 "title": "Ingestion",
                 "items": [
                     {
+                        "title": "Ingestion Health",
+                        "link": "/admin/docs/pipeline-health/",
+                        "icon": "monitor_heart",
+                    },
+                    {
                         "title": "Event Sources",
                         "link": "/admin/ingestion/eventsource/",
                         "icon": "rss_feed",
+                    },
+                    {
+                        "title": "Source Runs",
+                        "link": "/admin/ingestion/sourcerun/",
+                        "icon": "history",
                     },
                     {"title": "Raw Events", "link": "/admin/ingestion/rawevent/", "icon": "inbox"},
                     {

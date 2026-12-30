@@ -1,9 +1,10 @@
 from django.contrib import admin
-from django.core.management import call_command
 from unfold.admin import ModelAdmin
 
-from events.models import Event, Tag, Town
+from events.models import Event, Tag
 from ingestion.models import EventSource, RawEvent, SourceRun, StagedEvent
+from ingestion.services import resolve_town
+from ingestion.tasks import run_ingestion_pipeline, scrape_all_sources_task
 
 
 @admin.register(EventSource)
@@ -11,7 +12,7 @@ class EventSourceAdmin(ModelAdmin):
     list_display = [
         "name",
         "source_type",
-        "active",
+        "switched_on",
         "last_polled",
         "default_town",
         "blocked_reason_preview",
@@ -23,6 +24,11 @@ class EventSourceAdmin(ModelAdmin):
     search_fields = ["name", "url"]
     readonly_fields = ["last_polled", "created_at", "updated_at"]
     actions = ["run_ingestion_pipeline"]
+
+    # Headed "Active", its green tick read as "healthy" on sources that were long dead.
+    @admin.display(description="Switched on", boolean=True, ordering="active")
+    def switched_on(self, obj):
+        return obj.active
 
     def blocked_reason_preview(self, obj):
         return obj.blocked_reason[:40] if obj.blocked_reason else "—"
@@ -39,10 +45,17 @@ class EventSourceAdmin(ModelAdmin):
 
     prompt_suffix_preview.short_description = "Prompt Suffix"  # type: ignore[attr-defined]
 
-    @admin.action(description="Run ingestion pipeline (poll → standardize → dedup)")
+    @admin.action(description="Check today's sources and import now (ignores the selection)")
     def run_ingestion_pipeline(self, request, queryset):
-        call_command("ingest_events")
-        self.message_user(request, "Ingestion pipeline completed.")
+        # Queued, not run here: a full run outlasts the web request, and only the
+        # scrape worker has a browser.
+        scrape_all_sources_task.delay()
+        run_ingestion_pipeline.delay()
+        self.message_user(
+            request,
+            "Started in the background. This doesn't mean it worked: "
+            "look at Ingestion Health in a few minutes.",
+        )
 
 
 @admin.register(SourceRun)
@@ -124,8 +137,8 @@ class StagedEventAdmin(ModelAdmin):
     def approve_events(self, request, queryset):
         approved = 0
         for staged in queryset.filter(status="pending"):
-            town_slug = staged.town.lower().replace(" ", "-") if staged.town else None
-            town_obj = Town.objects.filter(slug=town_slug).first() if town_slug else None
+            source = staged.raw_event.source if staged.raw_event else None
+            town_obj = resolve_town(staged.town, source.default_town if source else None)
             if town_obj is None:
                 self.message_user(
                     request,
@@ -141,6 +154,8 @@ class StagedEventAdmin(ModelAdmin):
                 description=staged.description,
                 price=staged.price,
                 link=staged.link,
+                source_name=source.name if source else "Community Submission",
+                created_by=staged.submitted_by,
             )
             for tag_name in staged.tags:
                 tag_obj, _ = Tag.objects.get_or_create(name=tag_name.strip().lower())
