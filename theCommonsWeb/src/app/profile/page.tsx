@@ -14,7 +14,7 @@ import { FILTER_TAGS } from '../../constants/tags';
 type DigestFrequency = Exclude<EmailPreference, 'NEVER'>;
 
 const FREQUENCY_OPTIONS: { value: DigestFrequency; label: string; description: string }[] = [
-    { value: 'WEEKLY', label: 'Weekly', description: 'Every Monday morning' },
+    { value: 'WEEKLY', label: 'Weekly', description: 'Every Sunday evening' },
     { value: 'MONTHLY', label: 'Monthly', description: 'First of each month' },
 ];
 
