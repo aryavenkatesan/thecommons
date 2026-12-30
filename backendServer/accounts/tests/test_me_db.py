@@ -23,6 +23,7 @@ class MeEndpointTest(TestCase):
         )
 
     def test_get_returns_the_full_profile(self):
+        NewsletterSubscriber.objects.create(email=self.user.email, frequency="WEEKLY")
         body = self.client.get("/auth/me", headers={"Authorization": "Bearer x"}).json()
         self.assertEqual(
             body,
