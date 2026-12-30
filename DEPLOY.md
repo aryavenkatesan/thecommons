@@ -645,7 +645,8 @@ every long-running service in the table above (`migrate` and
 is correct, not a failure); leftover legacy OS-cron lines; and, via
 `docker compose exec -T backend python manage.py healthcheck`, Postgres
 `SELECT 1`, Redis broker ping (DB 0), Django cache round-trip (DB 1), a Celery
-worker `control.ping`, and each seeded `PeriodicTask`'s freshness (daily within
+worker `control.ping`, the Brevo API key and sender address (reads only, sends
+nothing), and each seeded `PeriodicTask`'s freshness (daily within
 ~25h, weekly within ~8d). A stale or never-run beat schedule is a **`FAIL`**, not a
 `WARN` — that's precisely the bug class that let the 2026-07-21 outage run silent
 for weeks (§Historical incident below). Exits non-zero on any critical failure.
@@ -658,6 +659,8 @@ never on the VM). The Django command also runs standalone inside the container:
 
 ```bash
 docker compose -f docker-compose.yml exec backend python manage.py healthcheck [--json]
+# Emails not arriving? Brevo key/sender, subscriber counts, schedule, and Brevo's delivery log:
+docker compose -f docker-compose.yml exec backend python manage.py email_status
 ```
 
 ### Scheduled health check (host systemd timer)
