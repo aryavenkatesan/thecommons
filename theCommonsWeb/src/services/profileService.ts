@@ -2,13 +2,18 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://127.0.0.1:8000'
 
 export type EmailPreference = 'WEEKLY' | 'MONTHLY' | 'NEVER';
 
-export interface UserProfileData {
+// Plain profile fields the user can edit. Keep equal to
+// EditableProfileSerializer in backendServer/accounts/serializers.py.
+export interface EditableProfileFields {
+    primary_city: string;
+    address: string;
+}
+
+export interface UserProfileData extends EditableProfileFields {
     id: string;
     email: string;
     business_name: string;
     user_type: string;
-    primary_city: string;
-    address: string;
     email_preference: EmailPreference;
     tags: string[];
 }
@@ -38,7 +43,7 @@ export async function getProfile(token: string): Promise<UserProfileData> {
 
 export async function updateProfile(
     token: string,
-    patch: { email_preference?: EmailPreference; tags?: string[]; primary_city?: string; address?: string; user_type?: string },
+    patch: Partial<EditableProfileFields> & { email_preference?: EmailPreference; tags?: string[]; user_type?: string },
 ): Promise<UserProfileData> {
     const res = await fetch(`${API_BASE}/auth/me`, {
         method: 'PATCH',

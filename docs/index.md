@@ -28,6 +28,12 @@ Deep-dive guides beyond the root-level docs. Each file is a focused reference on
 | [CODING_STYLE.md](../CODING_STYLE.md) | Design philosophy, CSS tokens, component + backend conventions |
 | [DEPLOY.md](../DEPLOY.md) | Production VM setup, nginx, systemd, deploy commands (source of truth) |
 
+## Per-directory rules
+
+Claude Code loads these by itself when it opens a file in the folder. Keep each one short: rules here, explanations in the maps below.
+
+`backendServer/`, `backendServer/{accounts,broadcast,ingestion}/`, `theCommonsWeb/`, `broadcastWeb/`, `broadcastExtension/` and `deploy/` each have a `CLAUDE.md`. `scripts/claude-guard.py` stops or asks before hard-to-undo actions.
+
 ## Per-directory maps
 
 | Map | Scope |

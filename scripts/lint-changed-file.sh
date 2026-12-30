@@ -3,6 +3,7 @@
 # Reads a JSON payload from stdin, extracts the edited file path, and
 # runs Ruff (Python) or ESLint (TS/TSX) if the file lives inside the
 # linted tree.  Files outside those trees are skipped cleanly (exit 0).
+# Failures go to stderr with exit 2: that is the only combination Claude sees.
 
 set -euo pipefail
 
@@ -40,9 +41,8 @@ case "$ext" in
     fi
     cd "$BACKEND_DIR"
     output=$(uv run ruff check "$file" 2>&1) && exit 0
-    echo "==> ruff lint failed: $file"
-    echo "$output"
-    exit 1
+    printf '%s\n' "==> ruff lint failed: $file" "$output" >&2
+    exit 2
     ;;
   ts|tsx)
     # Only lint files inside theCommonsWeb/.
@@ -51,9 +51,8 @@ case "$ext" in
     fi
     cd "$FRONTEND_DIR"
     output=$(pnpm exec eslint "$file" 2>&1) && exit 0
-    echo "==> eslint lint failed: $file"
-    echo "$output"
-    exit 1
+    printf '%s\n' "==> eslint lint failed: $file" "$output" >&2
+    exit 2
     ;;
   *)
     # Unknown extension — skip cleanly.

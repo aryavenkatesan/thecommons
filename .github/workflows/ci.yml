@@ -48,6 +48,10 @@ jobs:
       - name: Frontend lint (eslint)
         working-directory: theCommonsWeb
         run: pnpm lint
+      - name: Extension syntax (buildless, so nothing else would catch a typo)
+        run: for f in broadcastExtension/*.js; do node --check "$f"; done
+      - name: Claude guard tests
+        run: python3 -m unittest discover scripts/tests
 
   backend:
     name: backend (django)
@@ -84,6 +88,8 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         run: uv sync --frozen
+      - name: Migrations match the models
+        run: uv run python manage.py makemigrations --check --dry-run
       - name: Tests (fast tier, no DB)
         run: uv run python manage.py test --tag=fast
       - name: Tests (db tier, postgres)

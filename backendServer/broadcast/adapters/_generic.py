@@ -12,8 +12,21 @@ final submit; screenshots before and after submit.
 from dataclasses import dataclass
 
 from broadcast.adapters import _helpers as h
-from broadcast.adapters.base import RunContext, TargetResult
+from broadcast.adapters.base import RunContext, SiteAdapter, TargetResult
 from broadcast.schema import CanonicalEvent
+
+
+class ExtensionOnlyAdapter(SiteAdapter):
+    """Base for new calendars: declare `recipe_fields` and the browser extension
+    does the rest. The server-side Playwright path never opens the site; a
+    target that reaches it comes back needs_manual, which serves the same recipe.
+    """
+
+    def fill_and_submit(self, page, ev, ctx: RunContext) -> TargetResult:
+        return TargetResult(
+            status="needs_manual",
+            error=f"{self.name} is filled by the browser extension; review and submit it there.",
+        )
 
 
 @dataclass(frozen=True)
