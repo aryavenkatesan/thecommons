@@ -122,6 +122,7 @@ A real SQL table, not an enum — seeded by data migrations (`events/migrations/
 | `tags` | M2M → `Tag`. |
 | `is_verified` | `True` only when the submitter was an authenticated user with `user_type="BUSINESS"` at publish time (`ingestion.services`) — not a manual admin toggle, not related to safety scoring. |
 | `source_name` | Free text describing provenance: the originating `EventSource.name` for scraped events, `"Community Submission"` for anonymous `/events/create` posts, `"Direct submission by {organizer}"` / `"Direct submission by host"` for the broadcast direct-submit path. |
+| `updated_at` | When the event last changed. Set on every `save()`; code that changes an event another way (`.update()`, tags only) must set it. The sitemap reports it to search engines. |
 | `created_by` | FK → `accounts.BetterAuthUser`, `SET_NULL`, `db_constraint=False` (see §8 for why FKs into the mirrors never carry a DB-level constraint). Null for pipeline-ingested events — this is how you tell "someone submitted this" from "the scraper found this." |
 
 There is no soft-delete or unpublish concept: an `Event` row existing *is* what "published"

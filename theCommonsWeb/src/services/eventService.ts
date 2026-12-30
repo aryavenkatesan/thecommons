@@ -50,12 +50,19 @@ const transformBackendEvent = (backendEvent: BackendEvent): FrontendEvent => {
 };
 
 // --- GET ALL TOWNS ---
+// fetchTowns/fetchEvents throw on failure, for pages that are cached: an outage
+// must not be stored as "no such town" or "no events". getTowns/getEvents
+// swallow the error and return an empty result.
+export const fetchTowns = async (init?: RequestInit): Promise<TownOption[]> => {
+    const url = `${API_BASE}/events/towns/`;
+    const response = await fetch(url, init);
+    if (!response.ok) throw await httpError('GET', url, response);
+    return await response.json();
+};
+
 export const getTowns = async (): Promise<TownOption[]> => {
     try {
-        const url = `${API_BASE}/events/towns/`;
-        const response = await fetch(url);
-        if (!response.ok) throw await httpError('GET', url, response);
-        return await response.json();
+        return await fetchTowns();
     } catch (error) {
         console.error('Error fetching towns:', error);
         return [];
@@ -80,7 +87,7 @@ export const getFacets = async (params?: { window?: string }): Promise<EventFace
 };
 
 // --- GET ALL EVENTS ---
-export const getEvents = async (params?: {
+export interface EventsQuery {
     after?: string;
     before?: string;
     include_past?: boolean;
@@ -88,41 +95,47 @@ export const getEvents = async (params?: {
     pageUrl?: string;
     tags?: string[];
     towns?: string[];
-}): Promise<EventsPage> => {
+}
+
+export const fetchEvents = async (params?: EventsQuery): Promise<EventsPage> => {
+    let url: string;
+    if (params?.pageUrl) {
+        url = params.pageUrl;
+    } else {
+        const query = new URLSearchParams();
+        if (params?.after) query.set('after', params.after);
+        if (params?.before) query.set('before', params.before);
+        if (params?.include_past) query.set('include_past', 'true');
+        if (params?.window) query.set('window', params.window);
+        // Repeatable params: ?tag=weekends&tag=evenings, ?town=durham&town=carrboro.
+        // AND semantics for tags, OR semantics for towns — enforced server-side.
+        for (const t of params?.tags ?? []) query.append('tag', t);
+        for (const t of params?.towns ?? []) query.append('town', t);
+        const qs = query.toString();
+        url = `${API_BASE}/events/${qs ? `?${qs}` : ''}`;
+    }
+
+    const response = await fetch(url, {
+        method: 'GET',
+        headers: { 'Content-Type': 'application/json' },
+    });
+
+    if (!response.ok) {
+        throw await httpError('GET', url, response);
+    }
+
+    const data: PaginatedBackendEvents = await response.json();
+    return {
+        results: data.results.map(transformBackendEvent),
+        next: data.next,
+        previous: data.previous,
+        count: data.count,
+    };
+};
+
+export const getEvents = async (params?: EventsQuery): Promise<EventsPage> => {
     try {
-        let url: string;
-        if (params?.pageUrl) {
-            url = params.pageUrl;
-        } else {
-            const query = new URLSearchParams();
-            if (params?.after) query.set('after', params.after);
-            if (params?.before) query.set('before', params.before);
-            if (params?.include_past) query.set('include_past', 'true');
-            if (params?.window) query.set('window', params.window);
-            // Repeatable params: ?tag=weekends&tag=evenings, ?town=durham&town=carrboro.
-            // AND semantics for tags, OR semantics for towns — enforced server-side.
-            for (const t of params?.tags ?? []) query.append('tag', t);
-            for (const t of params?.towns ?? []) query.append('town', t);
-            const qs = query.toString();
-            url = `${API_BASE}/events/${qs ? `?${qs}` : ''}`;
-        }
-
-        const response = await fetch(url, {
-            method: 'GET',
-            headers: { 'Content-Type': 'application/json' },
-        });
-
-        if (!response.ok) {
-            throw await httpError('GET', url, response);
-        }
-
-        const data: PaginatedBackendEvents = await response.json();
-        return {
-            results: data.results.map(transformBackendEvent),
-            next: data.next,
-            previous: data.previous,
-            count: data.count,
-        };
+        return await fetchEvents(params);
     } catch (error) {
         console.error('Error fetching events:', error);
         return { results: [], next: null, previous: null, count: 0 };

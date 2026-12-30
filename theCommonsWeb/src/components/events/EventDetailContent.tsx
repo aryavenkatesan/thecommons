@@ -1,4 +1,5 @@
 import Image from 'next/image';
+import NextLink from 'next/link';
 import { FILTER_TAGS } from '../../constants/tags';
 import { Badge } from '../ui/Badge';
 import { TicketLink } from './TicketLink';
@@ -65,7 +66,11 @@ export function EventDetailContent({ event, towns = [] }: EventDetailContentProp
                     {townName && (
                         <div>
                             <p className="text-[10px] uppercase tracking-wider text-[var(--color-text-muted)]">Town</p>
-                            <p className="font-bold">{townName}</p>
+                            <p className="font-bold">
+                                <NextLink href={`/towns/${event.town}`} className="underline hover:text-[var(--color-accent)]">
+                                    {townName}
+                                </NextLink>
+                            </p>
                         </div>
                     )}
                     <div>

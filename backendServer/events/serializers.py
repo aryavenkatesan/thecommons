@@ -35,7 +35,9 @@ class EventSerializer(serializers.ModelSerializer):
             "tag_names",
             "is_verified",
             "source_name",
+            "updated_at",
         ]
+        read_only_fields = ["updated_at"]
 
     def create(self, validated_data):
         tags_data = validated_data.pop("tags", [])

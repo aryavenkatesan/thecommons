@@ -48,7 +48,7 @@ moved to `accounts`/`newsletter` respectively (state-only migrations — see bel
 |-------|-----------|---------------|
 | `Tag` | `name` (unique) | M2M from users/businesses/events |
 | `Town` | `slug` (unique), `name` | FK target of `Event.town` |
-| `Event` | `uuid` (PK), `title`, `date` (indexed), `venue`, `description`, `price`, `photo`, `link`, `is_verified`, `source_name` | FK→`Town` (SET_NULL); M2M→`Tag`; FK→`accounts.BetterAuthUser` (`created_by`) |
+| `Event` | `uuid` (PK), `title`, `date` (indexed), `venue`, `description`, `price`, `photo`, `link`, `is_verified`, `source_name`, `updated_at` | FK→`Town` (SET_NULL); M2M→`Tag`; FK→`accounts.BetterAuthUser` (`created_by`) |
 
 ### `newsletter` app — `public` schema (managed)
 
@@ -295,6 +295,7 @@ The main site is **Next.js 16 App Router**. Root layout (`src/app/layout.tsx`) w
 | `/join` | `app/(portal)/join/page.tsx` | client (`PortalShell` + `JoinForm`) | Portal create-account (email + password + confirm) |
 | `/forgot-password` | `app/(portal)/forgot-password/page.tsx` | client | Password reset request |
 | `/events/[uuid]` | `app/events/[uuid]/page.tsx` | server (async) | Event detail (`generateMetadata` + OpenGraph) |
+| `/towns/[slug]` | `app/towns/[slug]/page.tsx` | server (cached 1 h) | One town's upcoming events, for search engines |
 | `/api/auth/[...all]` | `app/api/auth/[...all]/route.ts` | route | Better Auth handler |
 
 `/auth/google-popup/` (the disabled Google OAuth popup) was removed along with the rest of the pre-portal embedded auth UI — see [§Authentication](#authentication).

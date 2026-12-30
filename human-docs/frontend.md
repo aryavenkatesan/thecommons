@@ -237,9 +237,10 @@ form.
 | `/forgot-password` | `app/(portal)/forgot-password/page.tsx` + `ForgotPasswordForm` | client | No | Requests a Better Auth password-reset email |
 | `/reset-password` | `app/reset-password/page.tsx` + `ResetPasswordForm` | client | No — the `?token=` in the URL *is* the credential | Sets a new password from the reset-email link |
 | `/events/[uuid]` | `app/events/[uuid]/page.tsx` | server (async) | No | Event detail; `generateMetadata` + OpenGraph + JSON-LD structured data |
+| `/towns/[slug]` | `app/towns/[slug]/page.tsx` | server (cached 1 h) | No | One town's upcoming events, built to be found in search. Towns come from the database; each town's intro text is in `src/data/towns.ts` |
 | `/newsletter/manage` | `app/newsletter/manage/page.tsx` + `ManageForm` | client | No — token-based, no account needed | Change digest frequency or unsubscribe via the emailed manage link |
 | `/privacy-policy` | `app/privacy-policy/page.tsx` | server | No | Static privacy policy (covers both the site and the broadcast extension) |
-| `/robots.txt`, `/sitemap.xml` | `app/robots.ts`, `app/sitemap.ts` | route handlers | No | Machine-consumed; sitemap paginates through `/events/` to list every event URL |
+| `/robots.txt`, `/sitemap.xml` | `app/robots.ts`, `app/sitemap.ts` | route handlers | No | Machine-consumed; sitemap lists every town page and paginates through `/events/` to list every event URL |
 | `/api/auth/[...all]` | `app/api/auth/[...all]/route.ts` | route handler | — | Better Auth's catch-all handler, wrapped with a hand-rolled CORS layer (see §7) |
 
 **Drift note:** `theCommonsWeb/AGENTS.md`'s route table only lists `/`, `/about`, `/post`,

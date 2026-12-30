@@ -1,17 +1,19 @@
 import type { MetadataRoute } from 'next';
+import { getTowns } from '../services/eventService';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:8000';
 const SITE = 'https://thecommons.town';
 
-async function fetchAllEventIds(): Promise<{ id: string; date: Date }[]> {
-  const results: { id: string; date: Date }[] = [];
+async function fetchAllEvents(): Promise<{ id: string; lastModified: Date }[]> {
+  const results: { id: string; lastModified: Date }[] = [];
   let url: string | null = `${API_BASE}/events/`;
   while (url) {
     const res: Response = await fetch(url, { next: { revalidate: 3600 } });
     if (!res.ok) break;
     const data = await res.json();
     for (const e of data.results) {
-      results.push({ id: e.uuid, date: new Date(e.date) });
+      // An API that hasn't restarted onto the new version yet omits updated_at.
+      results.push({ id: e.uuid, lastModified: new Date(e.updated_at ?? e.date) });
     }
     url = data.next ?? null;
   }
@@ -19,7 +21,7 @@ async function fetchAllEventIds(): Promise<{ id: string; date: Date }[]> {
 }
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const events = await fetchAllEventIds().catch(() => []);
+  const [events, towns] = await Promise.all([fetchAllEvents().catch(() => []), getTowns()]);
   const now = new Date();
 
   const staticRoutes: MetadataRoute.Sitemap = [
@@ -35,10 +37,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const eventRoutes: MetadataRoute.Sitemap = events.map(e => ({
     url: `${SITE}/events/${e.id}`,
-    lastModified: e.date,
+    lastModified: e.lastModified,
     changeFrequency: 'weekly',
     priority: 0.8,
   }));
 
-  return [...staticRoutes, ...eventRoutes];
+  const townRoutes: MetadataRoute.Sitemap = towns.map(t => ({
+    url: `${SITE}/towns/${t.slug}`,
+    lastModified: now,
+    changeFrequency: 'daily',
+    priority: 0.9,
+  }));
+
+  return [...staticRoutes, ...townRoutes, ...eventRoutes];
 }

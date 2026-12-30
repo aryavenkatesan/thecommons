@@ -46,6 +46,7 @@ src/
 | `/join` | `app/(portal)/join/page.tsx` | client (`PortalShell`) | Portal create-account (email + password + confirm) |
 | `/forgot-password` | `app/(portal)/forgot-password/page.tsx` | client | Password reset request |
 | `/events/[uuid]` | `app/events/[uuid]/page.tsx` | server (async) | Event detail (OpenGraph) |
+| `/towns/[slug]` | `app/towns/[slug]/page.tsx` | server (cached 1 h) | One town's upcoming events; intro text in `data/towns.ts` |
 | `/api/auth/[...all]` | `app/api/auth/[...all]/route.ts` | route | Better Auth handler |
 
 The former embedded auth UI (`AuthFlow`, `google-popup`) was removed when the standalone portal shipped — see [Auth](#auth) below.
