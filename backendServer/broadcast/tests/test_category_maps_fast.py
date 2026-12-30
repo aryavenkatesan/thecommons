@@ -6,12 +6,11 @@ term fails silently: no error, no category, nothing in the log. These tests
 pin every mapped term against a snapshot of each site's real vocabulary, so
 the next edit that guesses a label fails here instead of on a live calendar.
 
-Vocabularies verified live 2026-08-03 (see suite 46.1):
-- Triangle Weekender: select2 "AJAX" category dropdown, but the typed search
-  term never actually filters it — it always renders the complete 62-term
-  vocabulary. Read directly off the rendered dropdown.
+Where each vocabulary comes from:
+- Triangle Weekender: ten terms, published at
+  /wp-json/tribe/events/v1/categories. The form asks for one.
 - ABC11: Trumba react-select Category box, a fixed 17-option vocabulary that
-  renders in full — `[...document.querySelectorAll("[class*='__option']")]
+  renders in full (read 2026-08-03) — `[...document.querySelectorAll("[class*='__option']")]
   .map(o => o.textContent)`.
 """
 
@@ -20,7 +19,7 @@ import unittest
 from django.test import tag
 
 from broadcast.adapters.abc11_community import _CAT_MAP, _cat_terms
-from broadcast.adapters.triangle_weekender import _WK_CATEGORY_MAP, _wk_category_terms
+from broadcast.adapters.triangle_weekender import _WK_CATEGORY_MAP, _wk_category
 
 # Note: routing.CATEGORIES is the eligibility-routing vocabulary (11 slugs) and
 # is intentionally narrower than the category slugs adapters may map from —
@@ -29,72 +28,18 @@ from broadcast.adapters.triangle_weekender import _WK_CATEGORY_MAP, _wk_category
 # them for eligibility. These tests only pin map *values* against each site's
 # real vocabulary, not map *keys* against routing.CATEGORIES.
 
-# The complete Triangle Weekender category vocabulary (62 terms), verified
-# live 2026-08-03 against the rendered select2 dropdown.
 _WEEKENDER_VOCABULARY = frozenset(
     {
-        "Arts",
-        "Arts & Crafts",
-        "Bluegrass",
-        "Books & Readings",
-        "Career Fair",
-        "Celebrate",
-        "Comedy",
-        "Computers & Tech",
-        "Concert",
-        "Conference",
-        "Create",
-        "Dance",
-        "Editors' Picks",
-        "Educate",
-        "Education",
-        "Entertain",
-        "Explore",
-        "Family Fun",
-        "Family-Friendly",
-        "Fashion",
-        "Festivals",
-        "Film",
-        "Fitness & Health",
+        "Arts, Theater & Film",
+        "Community & Causes",
+        "Family & Kids",
+        "Festivals & Holidays",
         "Food & Drink",
-        "Fundraisers",
-        "Fundraisers & Charity",
-        "Games",
-        "Gather",
-        "Global",
-        "Goldston",
-        "Grand Openings",
-        "Holiday",
-        "Home & Garden",
-        "Homes & Tours",
-        "Jazz",
-        "Kids & Family",
-        "LGBTQ+",
         "Live Music",
-        "Marathon",
-        "Market",
-        "Mixer",
-        "Move",
-        "Music & Concerts",
-        "Networking",
-        "Nonprofit",
-        "Outdoors",
-        "Photography",
-        "Pittsboro",
-        "Play",
-        "Pop-Up",
-        "Sale",
-        "Shopping",
-        "Sports",
-        "Talks & Meetings",
-        "Talks & Readings",
-        "Theater",
-        "Trail Run",
-        "Trivia",
-        "Virtual Challenge",
-        "Volunteerism",
-        "Wellness",
-        "Writing",
+        "Markets & Shopping",
+        "Nightlife & Social",
+        "Outdoors & Fitness",
+        "Talks & Learning",
     }
 )
 
@@ -123,52 +68,31 @@ _ABC11_VOCABULARY = frozenset(
 )
 
 
+class _Ev:
+    def __init__(self, *categories):
+        self.categories = list(categories)
+
+
 @tag("fast")
 class TriangleWeekenderCategoryMapTests(unittest.TestCase):
-    def test_every_mapped_label_exists_in_the_real_vocabulary(self):
-        for slug, joined in _WK_CATEGORY_MAP.items():
-            for label in joined.split(","):
-                self.assertIn(
-                    label,
-                    _WEEKENDER_VOCABULARY,
-                    f"{slug!r} maps to {label!r}, which is not a real Triangle "
-                    "Weekender category — re-verify the live dropdown before "
-                    "changing this map.",
-                )
+    def test_every_mapped_label_picks_exactly_one_real_term(self):
+        for slug, label in _WK_CATEGORY_MAP.items():
+            matches = [term for term in _WEEKENDER_VOCABULARY if term.startswith(label)]
+            self.assertEqual(len(matches), 1, f"{slug!r} maps to {label!r}, matching {matches}")
 
-    def test_wk_category_terms_joins_all_labels_for_a_slug(self):
-        class _Ev:
-            categories = ["music"]
+    def test_sends_one_term_without_a_comma(self):
+        # The extension reads a comma as the start of a second term.
+        for label in _WK_CATEGORY_MAP.values():
+            self.assertNotIn(",", label)
 
-        self.assertEqual(_wk_category_terms(_Ev()), "Music & Concerts,Live Music")
+    def test_picks_what_the_event_is_over_a_broad_label(self):
+        self.assertEqual(_wk_category(_Ev("arts", "food-drink", "music")), "Live Music")
+        self.assertEqual(
+            _wk_category(_Ev("nightlife", "community", "festival")), "Festivals & Holidays"
+        )
 
-    def test_wk_category_terms_skips_unmapped_slugs(self):
-        class _Ev:
-            categories = ["not-a-real-slug"]
-
-        self.assertEqual(_wk_category_terms(_Ev()), "")
-
-    def test_never_falls_back_to_misc(self):
-        # A wrong category is worse than none — adapters never invent content.
-        for joined in _WK_CATEGORY_MAP.values():
-            self.assertNotIn("Misc.", joined.split(","))
-
-    def test_known_unmapped_slugs_are_intentionally_left_out(self):
-        # Suite 48.11: "nightlife" mis-filed a Halloween festival under
-        # Comedy/Trivia — no term in the real vocabulary is defensible for a
-        # typical nightlife event, so it's intentionally left unmapped.
-        self.assertNotIn("nightlife", _WK_CATEGORY_MAP)
-
-    def test_community_no_longer_maps_to_volunteerism(self):
-        # Suite 48.11: "Volunteerism" is the term that mis-filed the
-        # Halloween festival — a typical community-slug event isn't a
-        # volunteer opportunity, so it must not reappear here.
-        self.assertNotIn("Volunteerism", _WK_CATEGORY_MAP.get("community", "").split(","))
-
-    def test_literary_no_longer_maps_to_writing(self):
-        # Suite 48.11: a typical literary-slug event (reading, book club,
-        # poetry night) is about books, not the act of writing.
-        self.assertNotIn("Writing", _WK_CATEGORY_MAP.get("literary", "").split(","))
+    def test_unmapped_slugs_send_nothing(self):
+        self.assertEqual(_wk_category(_Ev("not-a-real-slug")), "")
 
 
 @tag("fast")

@@ -1,5 +1,6 @@
 """Chatham Chamber events — ChamberMaster / GrowthZone public "Submit Event"
-form (business.ccucc.net/ap/Event/Submit/yr4lawrl). Selectors verified against a
+form, the "Post Your Event" link on chathamchambernc.org. If it says "Calendar
+not found", the Chamber has a new link there: update submission_url. Selectors verified against a
 fresh live capture (capture_broadcast_form chatham_chamber → captures/).
 
 The form carries a reCAPTCHA (a `g-recaptcha-response` widget is present), so a
@@ -116,7 +117,7 @@ def _has_login_wall(page) -> bool:
 class ChathamChamberAdapter(SiteAdapter):
     key = "chatham_chamber"
     name = "Chatham Chamber Events"
-    submission_url = "https://business.ccucc.net/ap/Event/Submit/yr4lawrl"
+    submission_url = "https://business.ccucc.net/ap/Event/Submit/mP7vmVpZ"
     requires_auth = False
     eligibility = Eligibility(
         localities=frozenset({"pittsboro", "chatham"}), categories=frozenset()

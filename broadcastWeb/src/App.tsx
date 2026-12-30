@@ -1160,7 +1160,9 @@ export default function App() {
                       </span>
                     )}
                     {status === "failed" && (
-                      <span className="target-status failed">fill failed</span>
+                      <span className="target-status failed">
+                        not fully filled — check the tab
+                      </span>
                     )}
                     {status === "unconfirmed" && (
                       <span className="target-status unconfirmed">

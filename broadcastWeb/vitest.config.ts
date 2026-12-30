@@ -16,6 +16,8 @@ export default defineConfig({
         },
       },
       {
+        // One suite runs the extension's own source, which lives next door.
+        server: { fs: { allow: [".."] } },
         test: {
           name: "db",
           environment: "jsdom",

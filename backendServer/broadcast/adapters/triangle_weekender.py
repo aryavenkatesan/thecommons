@@ -7,16 +7,13 @@ Form notes from the capture:
 - Venue and Organizer are select2 "Create or Find" widgets: we type the name,
   reuse an existing entry on a close string match, otherwise pick "Create".
   Detail inputs (address/email/…) only populate when we create a new entry.
-- Categories are a select2 "AJAX" dropdown, but the typed search term never
-  actually filters it — it always renders the full ~62-term vocabulary. The
-  extension matches against that full rendered list (exact, else prefix), so
-  unrelated site categories are still never picked. The custom "County"
-  checkboxes map from our locality tags, so we set those. Tags are a
-  free-form site vocabulary (not a controlled list like categories) and
-  can't be matched reliably, so we don't attempt them.
+- Categories are a select2 dropdown of ten terms loaded with a POST. The form
+  asks for the one that fits best, so we send one.
+- Tags are a free-form site vocabulary and can't be matched reliably, so we
+  don't attempt them. The venue's city decides which town page an event is on.
 - A newsletter popup is scheduled to appear after a delay and can cover the
   submit button; we dismiss it before submitting.
-- No captcha on this form.
+- A Cloudflare Turnstile check sits above the terms, for a person to pass.
 """
 
 import re
@@ -28,57 +25,29 @@ from broadcast.routing import TRIANGLE, Eligibility
 # Locality slugs that are county/region-level only — not useful as a city name.
 _REGION_ONLY_SLUGS = frozenset({"wake", "chatham", "triangle"})
 
-# Mapping from our canonical category slugs (routing.CATEGORIES) to search
-# terms drawn from Triangle Weekender's real ~62-term vocabulary (verified
-# live 2026-08-03 — see suite 46.1). A slug may map to multiple labels
-# (comma-joined by _wk_category_terms, split again by the extension); the
-# extension reports any term it can't match rather than skipping it silently.
-#
-# Suite 48.11: reviewed for editorial (not mechanical) correctness after a
-# Halloween festival was filed under Volunteerism and Trivia on the live
-# Weekender calendar — both terms were mechanically valid but wrong for the
-# event. Principle applied per the owner: emit fewer, confidently-correct
-# terms; for every 1-to-many expansion, the term must hold for a TYPICAL
-# event carrying that slug, not just a plausible one. Under-tagging (no
-# category) is acceptable; mis-filing on someone else's calendar is not.
-# Rationale for each multi-term slug kept below; slugs with no defensible
-# term are left out of the map entirely (see "Unmapped" note below).
+# Our category slugs to the site's own list, which it publishes at
+# /wp-json/tribe/events/v1/categories. Only one is sent, so order matters: what
+# an event is comes before who it's for, and the broad catch-alls are last. The
+# extension splits values on commas and accepts a prefix, so "Arts" stands for
+# "Arts, Theater & Film".
 _WK_CATEGORY_MAP: dict[str, str] = {
-    # A typical "music" event on our calendar is a live performance (gig,
-    # concert, open mic) — both terms hold for the typical case.
-    "music": "Music & Concerts,Live Music",
-    "arts": "Arts",
-    # "Kids & Family" and "Family Fun" are near-synonyms for this slug —
-    # either is correct for a typical family-kids event, so both are safe.
-    "family-kids": "Kids & Family,Family Fun",
-    "wellness": "Wellness",
+    "festival": "Festivals & Holidays",
+    "market": "Markets & Shopping",
+    "music": "Live Music",
+    "literary": "Talks & Learning",
+    "education": "Talks & Learning",
     "food-drink": "Food & Drink",
-    "festival": "Festivals",
-    "market": "Market",
-    # "Writing" dropped: a typical literary-slug event (author reading, book
-    # club, poetry night) is about books, not the act of writing — that term
-    # only fits a workshop subset, not the typical case.
-    "literary": "Books & Readings",
-    # "Volunteerism" dropped: this is the slug that mis-filed the Halloween
-    # festival. "community" is a broad catch-all (block parties, town halls,
-    # cultural festivals, fairs) and most such events are not volunteer
-    # opportunities. "Gather" is the one term generic enough to hold for the
-    # typical community-slug event without implying something false.
-    "community": "Gather",
-    "education": "Education",
-    # "nightlife" intentionally has no entry: no term in the real vocabulary
-    # is defensible for a typical nightlife event. "Comedy" and "Trivia"
-    # were the two terms that mis-filed the Halloween festival — nightlife
-    # also covers dance parties, drag shows, karaoke, and club nights that
-    # neither term fits. No other vocabulary term ("Dance", "Games",
-    # "Mixer") is a safe generic fit either, so this slug sends no category.
+    "wellness": "Outdoors & Fitness",
+    "family-kids": "Family & Kids",
+    "arts": "Arts",
+    "nightlife": "Nightlife & Social",
+    "community": "Community & Causes",
 }
 
 
-def _wk_category_terms(ev) -> str:
-    """Comma-joined search terms for ev.categories; empty string if none map."""
-    terms = [_WK_CATEGORY_MAP[c] for c in ev.categories if c in _WK_CATEGORY_MAP]
-    return ",".join(terms)
+def _wk_category(ev) -> str:
+    """The one term that fits best; empty string if none map."""
+    return next((term for slug, term in _WK_CATEGORY_MAP.items() if slug in ev.categories), "")
 
 
 def _city(ev) -> str:
@@ -89,18 +58,6 @@ def _city(ev) -> str:
         if loc not in _REGION_ONLY_SLUGS:
             return loc.replace("-", " ").title()
     return ev.city
-
-
-_COUNTY_MAP = {
-    "durham": "Durham",
-    "chatham": "Chatham",
-    "pittsboro": "Chatham",
-    "chapel-hill": "Orange",
-    "carrboro": "Orange",
-    "raleigh": "Wake",
-    "cary": "Wake",
-    "wake": "Wake",
-}
 
 
 def _wk_date(dt) -> str:
@@ -115,8 +72,8 @@ def _end(ev):
     return ev.end_datetime or ev.start_datetime
 
 
-# Plain fillable fields. Times, select2 widgets, county checkboxes, image and
-# terms are event-dependent or non-fillable — see recipe_field_specs().
+# Plain fillable fields. Times, select2 widgets, image and terms are
+# event-dependent or non-fillable — see recipe_field_specs().
 _PLAIN_FIELDS = [
     RecipeField("#post_title", "text", lambda ev: ev.title, required=True, label="Event title"),
     RecipeField(
@@ -142,13 +99,13 @@ class TriangleWeekenderAdapter(SiteAdapter):
     requires_auth = False
     eligibility = Eligibility(localities=TRIANGLE, categories=frozenset())
     recipe_fields = _PLAIN_FIELDS
-    captcha_hint = ""  # no captcha on this form
+    captcha_hint = "Cloudflare check — complete it if it asks, then click Submit."
     submit_selector = "#post"
 
     def recipe_field_specs(self, ev):
         """Plain fields + event-dependent widgets. Times only when not all_day;
-        venue/organizer select2, county checkboxes, image and terms are
-        recipe_only (driven imperatively below on the server path)."""
+        venue/organizer select2, image and terms are recipe_only
+        (driven imperatively below on the server path)."""
         specs = list(_PLAIN_FIELDS)
         if not ev.all_day:
             specs += [
@@ -251,16 +208,6 @@ class TriangleWeekenderAdapter(SiteAdapter):
                     hint="only applies if you choose Create above",
                 ),
             ]
-        for county in sorted({_COUNTY_MAP[loc] for loc in ev.locality if loc in _COUNTY_MAP}):
-            specs.append(
-                RecipeField(
-                    f"input[name='_ecp_custom_2[]'][value='{county}']",
-                    "checkbox",
-                    lambda ev, c=county: c,
-                    recipe_only=True,
-                    label=f"County: {county}",
-                )
-            )
         # Categories — AJAX select2 multi (tax_input[tribe_events_cat][]). The
         # selector targets the hidden <select> whose next sibling is the visible
         # select2 container. Only emitted when ev.categories contains known slugs.
@@ -268,7 +215,7 @@ class TriangleWeekenderAdapter(SiteAdapter):
             RecipeField(
                 "select[name='tax_input[tribe_events_cat][]']",
                 "select2_multi",
-                _wk_category_terms,
+                _wk_category,
                 recipe_only=True,
                 label="Event categories",
                 hint="select2 dropdown — extension matches each term against the full "
@@ -353,12 +300,6 @@ class TriangleWeekenderAdapter(SiteAdapter):
 
         # The scheduled newsletter popup can appear by now and intercept clicks.
         _dismiss_popups(page)
-
-        # Custom "County" checkboxes (name=_ecp_custom_2[]) — drive them from the
-        # same specs the recipe exports so the two paths can't drift.
-        for spec in specs:
-            if spec.type == "checkbox":
-                _check_box(page, spec.selector)
 
         if ev.image_url:
             local = h.download_image(ev.image_url, ctx.download_dir)
@@ -571,16 +512,6 @@ def _check_terms(page) -> bool:
         return page.locator("#terms").is_checked()
     except Exception:
         return False
-
-
-def _check_box(page, selector: str) -> None:
-    """Check a checkbox, forcing through any overlay if a normal click fails."""
-    for kwargs in ({"timeout": 2000}, {"timeout": 2000, "force": True}):
-        try:
-            page.locator(selector).first.check(**kwargs)
-            return
-        except Exception:
-            continue
 
 
 def _try_fill(page, selector: str, value: str) -> None:
