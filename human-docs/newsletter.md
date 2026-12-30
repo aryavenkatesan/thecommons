@@ -342,9 +342,8 @@ frontend surfaces the distinction between "inactive, frequency preserved" and "n
 subscribed" to the user — both are visible only in the API response, not covered here since this
 doc is grounded in `backendServer/`. I also did not find any process that backfills a
 `NewsletterSubscriber` row for an account holder who has never touched `PATCH /auth/me` since
-signup (the comment in `theCommonsWeb/src/lib/auth.ts` calls a missing `UserProfile` row
-"acceptable... may be backfilled," but no backfill job for the newsletter side turned up in
-`backendServer/`) — if one exists outside the backend, it wasn't visible from here. Finally, I
+signup (a missing `UserProfile` row is created on their first profile request, by
+`UserProfile.for_user`, with the digest off). Finally, I
 did not trace what happens on the frontend if `POST /newsletter/subscribe` succeeds but the
 best-effort welcome email fails (`send_newsletter_welcome` swallows the failure and the endpoint
 still returns 201) — whether the subscriber is ever told their manage link didn't arrive.
