@@ -54,5 +54,9 @@ class Event(models.Model):
         db_constraint=False,
     )
 
+    # Reported to search engines as the page's last-modified time (sitemap.ts).
+    # `auto_now` only runs on save(): bulk or tag-only edits must set it themselves.
+    updated_at = models.DateTimeField(auto_now=True)
+
     def __str__(self):
         return self.title

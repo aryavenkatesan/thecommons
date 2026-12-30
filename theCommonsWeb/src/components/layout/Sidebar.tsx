@@ -2,6 +2,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '../ui/Button';
 import { MiniCalendar } from './MiniCalendar';
+import { TownLinks } from './TownLinks';
 import { WINDOW_OPTIONS } from './TimeWindowSelector';
 import { FILTER_TAGS, type TagId } from '../../constants/tags';
 import type { FrontendEvent, TownOption } from '../../models/eventsModels';
@@ -254,6 +255,12 @@ export function Sidebar({
                         </button>
                     )}
                 </div>
+                {towns.length > 0 && (
+                    <nav aria-label="Town pages" className="mt-3">
+                        <p className="text-xs italic text-[var(--color-text-muted)] mb-1">Or open a town&rsquo;s own page:</p>
+                        <TownLinks towns={towns} />
+                    </nav>
+                )}
             </div>
 
             <hr />

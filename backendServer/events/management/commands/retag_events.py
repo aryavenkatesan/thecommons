@@ -22,6 +22,7 @@ collapsed-legacy-slug count would read 0 instead of the real number.
 """
 
 from django.core.management.base import BaseCommand
+from django.utils import timezone
 
 from events import cache as events_cache
 from events.models import Event, Tag
@@ -74,6 +75,7 @@ class Command(BaseCommand):
             if not dry_run:
                 tag_objs = [Tag.objects.get_or_create(name=n)[0] for n in sorted(desired_names)]
                 event.tags.set(tag_objs)
+                Event.objects.filter(pk=event.pk).update(updated_at=timezone.now())
 
         verb = "Would change" if dry_run else "Changed"
         self.stdout.write(

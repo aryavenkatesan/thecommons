@@ -17,7 +17,9 @@ export default async function HomePage() {
   // is down the client falls back to its own fetch, so each prefetch is isolated.
   await Promise.allSettled([
     queryClient.prefetchQuery({
-      queryKey: ['events', 'window', '3months', null],
+      // Must equal useEvents' key for an unfiltered feed (no tags, no towns), or
+      // the server sends the page without its events.
+      queryKey: ['events', 'window', '3months', [], []],
       queryFn: () => getEvents(),
     }),
     queryClient.prefetchQuery({ queryKey: ['towns'], queryFn: getTowns }),
