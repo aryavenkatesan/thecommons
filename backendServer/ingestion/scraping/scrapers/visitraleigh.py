@@ -18,11 +18,10 @@ carries at least one full "Month D, YYYY" date -- e.g. "July 31, 2026",
 "Dates vary between July 31, 2026 - August 1, 2026", or "Recurring weekly
 on ... until August 9, 2026" -- so no year-rollover inference is needed. We
 take the first full date found as `start` and the last one (if a second is
-present) as `end`; a bare "Recurring ... until <date>" listing has only one
-date to find, so it becomes `start` with no `end` -- this loses the exact
-next-occurrence date for recurring events but keeps them correctly dated in
-the future, matching the site's own "still showing" semantics rather than
-dropping them. Time-of-day comes from `li.times` (e.g. "Fri., 8:30pm",
+present) as `end`. "Recurring weekly on <days>" is dated to the next of those
+days. Other repeats ("every 2 weeks", "monthly") don't say when the next one
+is, so they keep their "until <date>", which is their last occurrence, and
+are skipped if they have none. Time-of-day comes from `li.times` (e.g. "Fri., 8:30pm",
 "Fri., 9:15pm; Sat., 9pm", "Fri., 6pm & Sat., 12pm or 2pm"): the first
 H[:MM] am/pm token found is used as the start time and applied to `start`
 only (correlating each token to a specific day across a range isn't
@@ -40,7 +39,7 @@ listing or widget at all (see the source-creation report).
 
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urljoin
 from zoneinfo import ZoneInfo
 
@@ -55,6 +54,23 @@ _BASE_URL = "https://www.visitraleigh.com"
 _LOCAL_TZ = ZoneInfo("America/New_York")
 _DATE_RE = re.compile(r"[A-Z][a-z]+ \d{1,2}, \d{4}")
 _TIME_RE = re.compile(r"\d{1,2}(?::\d{2})?\s*[APap][Mm]")
+
+
+_WEEKLY_RE = re.compile(r"Recurring weekly on ([A-Za-z, ]+?)(?: until |$)")
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+# The "next page" arrow, there twice (above and below the list) and `disabled` at the end.
+NEXT_SELECTOR = "li.arrow-next.arrow-single:not(.disabled) a"
+
+
+def _next_weekly_date(date_text: str, today: datetime) -> datetime | None:
+    """The next day a "Recurring weekly on Friday, Saturday" event happens."""
+    match = _WEEKLY_RE.search(date_text)
+    if not match:
+        return None
+    days = {_WEEKDAYS.index(day) for day in re.split(r"[, ]+", match[1]) if day in _WEEKDAYS}
+    upcoming = (today + timedelta(days=ahead) for ahead in range(7))
+    return next((day for day in upcoming if day.weekday() in days), None)
 
 
 def _parse_date(date_str: str) -> datetime | None:
@@ -93,6 +109,9 @@ def _extract_events(html: str) -> list[RawEventData]:
     )
 
     now = timezone.now()
+    today = now.astimezone(_LOCAL_TZ).replace(
+        hour=0, minute=0, second=0, microsecond=0, tzinfo=None
+    )
     events = []
     for item in items:
         recid = item.get("data-recid", "")
@@ -112,12 +131,15 @@ def _extract_events(html: str) -> list[RawEventData]:
         date_nodes = item.xpath('.//li[contains(@class, "dateInfo")]')
         date_text = date_nodes[0].text_content().strip() if date_nodes else ""
         date_matches = _DATE_RE.findall(date_text)
-        if not date_matches:
-            continue
-        start_date = _parse_date(date_matches[0])
+        last_date = _parse_date(date_matches[-1]) if date_matches else None
+        start_date = _next_weekly_date(date_text, today)
+        if start_date is None:
+            start_date = _parse_date(date_matches[0]) if date_matches else None
+        elif last_date and last_date < start_date:
+            continue  # its last date has passed
         if start_date is None:
             continue
-        end_date = _parse_date(date_matches[-1]) if len(date_matches) > 1 else None
+        end_date = last_date if len(date_matches) > 1 else None
 
         time_nodes = item.xpath('.//li[contains(@class, "times")]')
         time_text = time_nodes[0].text_content().strip() if time_nodes else ""
@@ -156,7 +178,9 @@ class VisitraleighScraper(Scraper):
     # The list is empty at "domcontentloaded" -- it's filled in by a
     # client-side XHR to a token-gated REST endpoint that fires after
     # initial page load.
-    wait_selector = "[data-recid]"
+    wait_selector = ".item[data-recid]"
+    # 10 listings a page; about 40 pages cover the coming week.
+    next_selector = NEXT_SELECTOR
 
     def extract(self, html: str) -> list[RawEventData]:
         return _extract_events(html)

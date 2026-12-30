@@ -69,6 +69,30 @@ class VisitraleighExtractTests(SimpleTestCase):
         self.assertEqual(bbb.end.isoformat(), "2026-08-01T00:00:00-04:00")
         self.assertEqual(bbb.location, "Koka Booth Amphitheatre")
 
+    @mock.patch("ingestion.scraping.scrapers.visitraleigh.timezone.now")
+    def test_repeating_events_use_their_next_date(self, mock_now):
+        # A Wednesday. The date texts are real ones from the site that day.
+        mock_now.return_value = timezone.make_aware(datetime(2026, 12, 30, 12))
+        cases = {
+            "Recurring weekly on Wednesday until December 30, 2026": "2026-12-30",
+            "Recurring weekly on Thursday until December 30, 2027": "2026-12-31",
+            "Recurring weekly on Sunday, Thursday, Friday, Saturday until December 31, 2026": (
+                "2026-12-31"
+            ),
+            "Recurring weekly on Friday": "2027-01-01",
+            "Recurring weekly on Tuesday until December 31, 2026": None,
+            "Recurring every 2 weeks on Wednesday until December 30, 2026": "2026-12-30",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text):
+                events = VisitraleighScraper().extract(
+                    '<div class="eventItem item" data-recid="1"><h3><a href="/event/x/1/">X</a>'
+                    f'</h3><ul><li class="dateInfo">{text}</li></ul></div>'
+                )
+                self.assertEqual(
+                    [e.start.date().isoformat() for e in events], [expected] if expected else []
+                )
+
     def test_no_recid_items_yields_no_events(self):
         self.assertEqual(VisitraleighScraper().extract("<html><body>nope</body></html>"), [])
 
