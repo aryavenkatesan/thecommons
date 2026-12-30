@@ -203,7 +203,7 @@ else
     pushd "$REPO_ROOT" >/dev/null
     # -T: no TTY allocation, required for a non-interactive/systemd context.
     app_out="$(docker compose -f "$COMPOSE_FILE" exec -T backend \
-        python manage.py healthcheck --require-prod --celery-timeout "$CELERY_TIMEOUT" 2>/dev/null || true)"
+        python manage.py healthcheck --require-prod --reuse-db-results --celery-timeout "$CELERY_TIMEOUT" 2>/dev/null || true)"
     popd >/dev/null
 fi
 
