@@ -5,6 +5,9 @@ stored in the production database, so someone with access to the server has to r
 commands below. Run them from the project folder on the server (`/home/ubuntu/thecommons`),
 after this code is deployed.
 
+The quickest check needs no server access: open **Ingestion Health** in the admin site.
+It lists every source, whether it is really bringing in events, and what to do if not.
+
 ## 1. See what is live
 
 ```bash
@@ -50,6 +53,19 @@ duplicates of events we already had.
 
 Don't use `seed_sources --force` on the server. It switches on every scraper at once,
 including ones that are off for a reason.
+
+## Events left out for having no town
+
+Ingestion Health says when a source has several of these. If the source covers one town:
+
+1. In the admin site, open the source under Event Sources and set its **Default town**.
+2. Put the left-out events back in the queue. Events that still match no town stay out:
+
+   ```bash
+   docker compose -f docker-compose.yml exec backend python manage.py reopen_skipped_towns
+   ```
+
+3. In the admin site, open **Publish Approved** and press the button.
 
 ## When a site blocks us
 

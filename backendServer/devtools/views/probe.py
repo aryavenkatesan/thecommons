@@ -1,24 +1,23 @@
-import hashlib
 import queue
-import re
 import threading
 import traceback
-from datetime import date, datetime
 
 import requests
 from django.conf import settings
 from django.db import connections, transaction
 from django.http import StreamingHttpResponse
 from django.utils import timezone
-from icalendar import Calendar
 
 from ingestion.importers.errors import (
+    NO_UPCOMING_EVENTS,
     REFUSAL_EMPTY_FETCH,
     REFUSAL_NON_PUBLIC_URL,
     REFUSAL_NOTHING_TO_POLL,
     REFUSAL_UNKNOWN_SCRAPER_KEY,
     REFUSAL_UNKNOWN_SOURCE_TYPE,
 )
+from ingestion.importers.ics_importer import parse_ics
+from ingestion.importers.scraper_importer import _fetch_via_http, read_items
 from ingestion.models import EventSource, RawEvent
 from ingestion.scraping.browser import render_page
 from ingestion.scraping.scrapers import get_scraper
@@ -45,7 +44,7 @@ from ._shared import _debug_only, _resolve_db, _validate_url
 PROBE_WRITE_SKIPPED_READONLY_DB = "readonly_db_write_dry_run_unavailable"
 
 
-def _probe_dry_run_write(q, db, source, raw_events):
+def _probe_dry_run_write(q, db, source, items):
     """Dry-run the ORM write phase the real importers do after parse:
     RawEvent.get_or_create per item, then source.last_polled = now().
 
@@ -56,7 +55,7 @@ def _probe_dry_run_write(q, db, source, raw_events):
     rollback; it degrades to an explanatory skipped frame instead of letting
     an opaque InsufficientPrivilege stand in for "can't dry-run this."
     """
-    q.put(("stage", {"stage": "write", "status": "start", "item_count": len(raw_events)}))
+    q.put(("stage", {"stage": "write", "status": "start", "item_count": len(items)}))
 
     if db == "prod_readonly":
         q.put(
@@ -79,17 +78,17 @@ def _probe_dry_run_write(q, db, source, raw_events):
 
     with transaction.atomic(using=db):
         created_count = 0
-        for raw in raw_events:
+        for item in items:
             _, created = RawEvent.objects.using(db).get_or_create(
                 source=source,
-                source_uid=raw["source_uid"],
+                source_uid=item.source_uid,
                 defaults={
-                    "raw_title": raw["raw_title"][:500],
-                    "raw_description": raw["raw_description"],
-                    "raw_location": raw["raw_location"][:500],
-                    "raw_start_datetime": raw["raw_start_datetime"],
-                    "raw_end_datetime": raw["raw_end_datetime"],
-                    "source_url": raw["source_url"][:500] if raw["source_url"] else "",
+                    "raw_title": item.title[:500],
+                    "raw_description": item.description,
+                    "raw_location": item.location[:500],
+                    "raw_start_datetime": item.start,
+                    "raw_end_datetime": item.end,
+                    "source_url": item.source_url[:500],
                 },
             )
             if created:
@@ -112,7 +111,7 @@ def _probe_dry_run_write(q, db, source, raw_events):
             {
                 "stage": "write",
                 "status": "end",
-                "item_count": len(raw_events),
+                "item_count": len(items),
                 "would_create": created_count,
                 "rolled_back": True,
             },
@@ -145,87 +144,7 @@ def _probe_ics(q, url, source, db):  # noqa: C901  # mirrors fetch_ics_feed's da
         q.put(("refused", {"reason": REFUSAL_EMPTY_FETCH, "detail": url}))
         return
 
-    q.put(("stage", {"stage": "parse", "status": "start"}))
-    cal = Calendar.from_ical(body)
-    titles = []
-    count = 0
-    raw_events = []
-    for component in cal.walk():
-        if component.name != "VEVENT":
-            continue
-        count += 1
-        if len(titles) < 3:
-            titles.append(str(component.get("SUMMARY", "Untitled Event")))
-
-        # Same UID/datetime handling as fetch_ics_feed (ics_importer.py:38-69)
-        # — this is the conversion step the outage postmortem found the old
-        # probe never exercised, so a feed that parses but breaks here used
-        # to report "Done" instead of failing.
-        raw_title = str(component.get("SUMMARY", "Untitled Event"))
-        raw_description = str(component.get("DESCRIPTION", ""))
-        raw_location = str(component.get("LOCATION", ""))
-
-        uid = str(component.get("UID", ""))
-        dtstart = component.get("DTSTART")
-        dtend = component.get("DTEND")
-        if dtstart is None:
-            continue
-        if not uid:
-            uid = hashlib.sha256(f"{raw_title}{dtstart.dt}".encode()).hexdigest()
-
-        raw_start_datetime = dtstart.dt
-        raw_end_datetime = dtend.dt if dtend else None
-
-        if isinstance(raw_start_datetime, date) and not isinstance(raw_start_datetime, datetime):
-            raw_start_datetime = datetime.combine(raw_start_datetime, datetime.min.time())
-            raw_start_datetime = timezone.make_aware(raw_start_datetime)
-        elif timezone.is_naive(raw_start_datetime):
-            raw_start_datetime = timezone.make_aware(raw_start_datetime)
-
-        if raw_end_datetime:
-            if isinstance(raw_end_datetime, date) and not isinstance(raw_end_datetime, datetime):
-                raw_end_datetime = datetime.combine(raw_end_datetime, datetime.min.time())
-                raw_end_datetime = timezone.make_aware(raw_end_datetime)
-            elif timezone.is_naive(raw_end_datetime):
-                raw_end_datetime = timezone.make_aware(raw_end_datetime)
-
-        if raw_start_datetime < timezone.now():
-            continue
-
-        # Same URL fallback as fetch_ics_feed (ics_importer.py:76-82): prefer
-        # the ICS URL property, else the first https URL found in the
-        # description.
-        raw_url = str(component.get("URL", ""))
-        source_url = raw_url if raw_url.startswith(("http://", "https://")) else ""
-        if not source_url:
-            url_match = re.search(r'https?://[^\s<>"\']+', raw_description)
-            if url_match:
-                source_url = url_match.group(0)
-
-        raw_events.append(
-            {
-                "source_uid": uid,
-                "raw_title": raw_title,
-                "raw_description": raw_description,
-                "raw_location": raw_location,
-                "raw_start_datetime": raw_start_datetime,
-                "raw_end_datetime": raw_end_datetime,
-                "source_url": source_url,
-            }
-        )
-    q.put(
-        (
-            "stage",
-            {
-                "stage": "parse",
-                "status": "end",
-                "item_count": count,
-                "sample_titles": titles,
-            },
-        )
-    )
-
-    _probe_dry_run_write(q, db, source, raw_events)
+    _probe_items(q, lambda: parse_ics(body), source, db)
 
 
 def _probe_scraper(q, url, scraper_key, source, db):
@@ -236,14 +155,20 @@ def _probe_scraper(q, url, scraper_key, source, db):
 
     wait_selector = getattr(scraper, "wait_selector", None)
     q.put(("stage", {"stage": "fetch", "status": "start", "url": url}))
-    html = render_page(url, wait_selector=wait_selector)
+
+    def fetch_html(page_url):
+        return render_page(
+            page_url, wait_selector=wait_selector, next_selector=scraper.next_selector
+        )
+
+    html = fetch_html(url)
     q.put(("stage", {"stage": "fetch", "status": "end", "bytes": len(html)}))
 
     if not html:
         q.put(("refused", {"reason": REFUSAL_EMPTY_FETCH, "detail": url}))
         return
 
-    _probe_extract(q, scraper, html, source, db)
+    _probe_items(q, lambda: read_items(scraper, html, fetch_html), source, db)
 
 
 def _probe_http(q, url, scraper_key, source, db):
@@ -276,13 +201,13 @@ def _probe_http(q, url, scraper_key, source, db):
         q.put(("refused", {"reason": REFUSAL_EMPTY_FETCH, "detail": url}))
         return
 
-    _probe_extract(q, scraper, html, source, db)
+    _probe_items(q, lambda: read_items(scraper, html, _fetch_via_http), source, db)
 
 
-def _probe_extract(q, scraper, html, source, db):
+def _probe_items(q, read_items, source, db):
+    """Parse with the importer's own code, then dry-run the save."""
     q.put(("stage", {"stage": "parse", "status": "start"}))
-    items = scraper.extract(html)
-    titles = [item.title for item in items[:3]]
+    items = read_items()
     q.put(
         (
             "stage",
@@ -290,24 +215,25 @@ def _probe_extract(q, scraper, html, source, db):
                 "stage": "parse",
                 "status": "end",
                 "item_count": len(items),
-                "sample_titles": titles,
+                "sample_titles": [item.title for item in items[:3]],
             },
         )
     )
+    if not items:
+        # Not a pass: a changed layout looks just like this.
+        q.put(
+            (
+                "refused",
+                {
+                    "reason": NO_UPCOMING_EVENTS,
+                    "detail": f"{source.url} loaded but listed nothing upcoming. If the site "
+                    "does show upcoming events, its scraper needs updating.",
+                },
+            )
+        )
+        return
 
-    raw_events = [
-        {
-            "source_uid": item.source_uid,
-            "raw_title": item.title,
-            "raw_description": item.description,
-            "raw_location": item.location,
-            "raw_start_datetime": item.start,
-            "raw_end_datetime": item.end,
-            "source_url": item.source_url,
-        }
-        for item in items
-    ]
-    _probe_dry_run_write(q, db, source, raw_events)
+    _probe_dry_run_write(q, db, source, items)
 
 
 def _run_probe_into_queue(q, *, source_id, db):

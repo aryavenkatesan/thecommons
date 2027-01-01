@@ -14,10 +14,15 @@ from ingestion.importers.errors import (
     REFUSAL_UNKNOWN_SCRAPER_KEY,
     SourceRefused,
 )
-from ingestion.importers.source_run import poll_sources_with_run_tracking
-from ingestion.models import EventSource, RawEvent
+from ingestion.importers.source_run import (
+    NewEvents,
+    poll_sources_with_run_tracking,
+    save_events,
+)
+from ingestion.models import EventSource
 from ingestion.scraping.browser import render_page
 from ingestion.scraping.scrapers import get_scraper
+from ingestion.scraping.scrapers.base import RawEventData, Scraper
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +55,11 @@ def _is_public_url(url: str) -> bool:
 
 
 def _fetch_via_http(url: str) -> str:
-    """Fetch a page's raw HTML over plain HTTP. Returns "" on any error.
+    """Fetch a page's raw HTML over plain HTTP, for sites whose events are already in
+    the server-rendered page and so need no browser.
 
-    Same failure contract as `render_page` so the two fetch strategies are
-    interchangeable. Used by HTTP-type sources whose events are already present
-    in the server-rendered HTML (e.g. schema.org JSON-LD) and so need no browser.
+    Raises `SourceRefused` naming the cause: "HTTP 403" (the site is blocking us) and
+    a timeout call for different fixes, and the run history is where people look.
     """
     try:
         resp = requests.get(
@@ -64,12 +69,26 @@ def _fetch_via_http(url: str) -> str:
         )
         resp.raise_for_status()
         return resp.text
-    except requests.RequestException:
+    except requests.RequestException as exc:
         logger.exception("HTTP fetch failed for %s", url)
-        return ""
+        cause = f"HTTP {exc.response.status_code}" if exc.response is not None else str(exc)
+        raise SourceRefused(REFUSAL_EMPTY_FETCH, f"{cause} from {url}") from exc
 
 
-def fetch_scraper_source(source: EventSource, *, limit: int | None = None) -> list[RawEvent]:
+def read_items(scraper: Scraper, html: str, fetch_html: Callable[[str], str]) -> list[RawEventData]:
+    """The events on a source's first page (`html`) and on any extra pages it names."""
+    items = scraper.extract(html)
+    for url in scraper.more_urls(timezone.now()):
+        # The first page already worked, and some sites answer 404 for a month with
+        # nothing in it, so a missing extra page isn't a failure.
+        try:
+            items += scraper.extract(fetch_html(url) or "<html></html>")
+        except SourceRefused as exc:
+            logger.info("No extra page for %s: %s", scraper.key, exc)
+    return items
+
+
+def fetch_scraper_source(source: EventSource, *, limit: int | None = None) -> NewEvents:
     """Render a scraper-type source's page with a headless browser, then extract
     and save events. See `_ingest_with_scraper` for the shared body.
 
@@ -81,14 +100,15 @@ def fetch_scraper_source(source: EventSource, *, limit: int | None = None) -> li
     assert source.source_type == "scraper", "Source must be scraper type"
     scraper = get_scraper(source.scraper_key)
     wait_selector = getattr(scraper, "wait_selector", None) if scraper else None
+    next_selector = getattr(scraper, "next_selector", None) if scraper else None
 
     def fetch_html(url: str) -> str:
-        return render_page(url, wait_selector=wait_selector)
+        return render_page(url, wait_selector=wait_selector, next_selector=next_selector)
 
     return _ingest_with_scraper(source, fetch_html, limit=limit)
 
 
-def fetch_http_source(source: EventSource, *, limit: int | None = None) -> list[RawEvent]:
+def fetch_http_source(source: EventSource, *, limit: int | None = None) -> NewEvents:
     """Fetch an HTTP-type source's page over plain HTTP (no browser), then
     extract and save events. See `_ingest_with_scraper` for the shared body.
     """
@@ -98,7 +118,7 @@ def fetch_http_source(source: EventSource, *, limit: int | None = None) -> list[
 
 def _ingest_with_scraper(
     source: EventSource, fetch_html: Callable[[str], str], *, limit: int | None = None
-) -> list[RawEvent]:
+) -> NewEvents:
     """Fetch → extract → save, shared by the browser and HTTP fetch strategies.
 
     Only PHASE 1 (how the HTML is obtained) differs between source types; the
@@ -114,7 +134,7 @@ def _ingest_with_scraper(
         logger.warning(f"Unknown or blank scraper_key for {source.name}: {source.scraper_key!r}")
         raise SourceRefused(REFUSAL_UNKNOWN_SCRAPER_KEY, source.scraper_key)
 
-    # PHASE 1: fetch HTML (no ORM). Both fetchers return "" on any error.
+    # PHASE 1: fetch HTML (no ORM).
     html = fetch_html(source.url)
     if not html:
         # Bail before extract() — feeding empty HTML to a parser just raises a
@@ -123,37 +143,12 @@ def _ingest_with_scraper(
         raise SourceRefused(REFUSAL_EMPTY_FETCH, source.url)
 
     # PHASE 2: pure extraction (no ORM, no browser).
-    items = scraper.extract(html)
+    items = read_items(scraper, html, fetch_html)
     if limit is not None:
         items = items[:limit]
 
     # PHASE 3: ORM writes, after the fetch phase is done.
-    new_events = []
-    for item in items:
-        raw_event, created = RawEvent.objects.get_or_create(
-            source=source,
-            source_uid=item.source_uid,
-            defaults={
-                "raw_title": item.title[:500],
-                "raw_description": item.description,
-                "raw_location": item.location[:500],
-                "raw_start_datetime": item.start,
-                "raw_end_datetime": item.end,
-                "source_url": item.source_url[:500] if item.source_url else "",
-            },
-        )
-
-        if created:
-            new_events.append(raw_event)
-            logger.info(f"Imported: {item.title}")
-        else:
-            logger.debug(f"Skipped (already exists): {item.title}")
-
-    source.last_polled = timezone.now()
-    source.save(update_fields=["last_polled"])
-
-    logger.info(f"Imported {len(new_events)} new events from {source.name}")
-    return new_events
+    return save_events(source, items)
 
 
 # Both source types run a per-site scraper's extract(); they differ only in how

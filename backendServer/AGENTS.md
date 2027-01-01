@@ -14,6 +14,7 @@ backendServer/
 │   ├── urls.py                    #   Root URLconf — include()s accounts/events/newsletter/ingestion/broadcast.urls
 │   │                              #     (+ admin, + DEBUG-gated devtools.urls); no `from <app>.views import ...`
 │   ├── celery.py                  #   Celery app factory + autodiscover
+│   ├── beat.py                    #   Beat scheduler that loads every enabled task
 │   ├── jwt_auth.py                #   BearerTokenAuthentication — Better Auth JWKS (TTL + stale-grace)
 │   ├── permissions.py             #   DRF auth/permission classes (JWT, API key) — imports BetterAuthUser from accounts.models
 │   └── test_runner.py             #   NeonAuthTestRunner — builds neon_auth schema for tests
@@ -27,8 +28,8 @@ backendServer/
 │   ├── models.py                  #   Tag, Town, Category, Event
 │   ├── views.py / serializers.py / urls.py  #   get_all, get_one, get_towns, get_categories, create_event,
 │   │                              #     manage_staged_event, get_my_events, get_my_profile
-│   ├── cache.py                   #   Version-keyed Redis cache for hot read endpoints
-│   ├── signals.py                 #   Cache invalidation on Event/Town/Category writes
+│   ├── cache.py                   #   All published events in Redis; public reads never query Postgres
+│   ├── signals.py                 #   Cache invalidation on Event/Tag/Town writes
 │   ├── tasks.py                   #   Celery: ping (digest tasks moved to newsletter/tasks.py)
 │   ├── email_service.py           #   Generic Brevo transport (send_email) — used by non-digest commands
 │   └── management/commands/       #   devserver, seed_dev, healthcheck, delete_user
@@ -107,7 +108,7 @@ Auth: `—` public · `user` Better Auth JWT · `key` `THE_COMMONS_API_KEY` · `
 | GET | `/api/cron/ingest` | CRON_SECRET | Queue ingestion pipeline |
 | POST | `/api/events/publish-approved` | key | Queue bulk publish |
 | POST | `/api/events/direct-submit` | JWT optional | Direct host event submission (broadcast SPA) |
-| GET/POST | `/admin/docs/pipeline-docs/` · `/admin/docs/admin-docs/` · `/admin/docs/publish-approved/` | staff | Pipeline/admin docs pages + publish-approved button |
+| GET/POST | `/admin/docs/pipeline-docs/` · `/admin/docs/admin-docs/` · `/admin/docs/publish-approved/` · `/admin/docs/pipeline-health/` | staff | Pipeline/admin docs pages, publish-approved button, live ingestion health (`ingestion/health.py`) |
 
 ### broadcast (`broadcast/urls.py`)
 

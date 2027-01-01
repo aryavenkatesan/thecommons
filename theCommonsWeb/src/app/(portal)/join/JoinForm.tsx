@@ -34,6 +34,8 @@ export function JoinForm({
     const [userType, setUserType] = useState<UserType>('LOCAL');
     const [password, updatePassword] = useState('');
     const [confirm, setConfirm] = useState('');
+    // Starts unticked: joining the mailing list has to be the person's own choice.
+    const [weeklyDigest, setWeeklyDigest] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
 
@@ -63,6 +65,7 @@ export function JoinForm({
                 password,
                 user_type: userType,
                 callbackURL: verifyEmailPath(redirectTo),
+                weekly_digest: weeklyDigest,
             });
             window.location.href = resolveRedirect(redirectTo);
         } catch (err) {
@@ -134,6 +137,20 @@ export function JoinForm({
                     value={confirm}
                     onChange={e => setConfirm(e.target.value)}
                 />
+                <label className="flex items-start gap-3 cursor-pointer" style={{ letterSpacing: 'normal' }}>
+                    <input
+                        type="checkbox"
+                        checked={weeklyDigest}
+                        onChange={e => setWeeklyDigest(e.target.checked)}
+                        className="mt-1 shrink-0 accent-[var(--color-accent)]"
+                    />
+                    <span className="text-sm">
+                        <span className="font-bold">Send me the weekly digest</span>
+                        <span className="block text-xs text-[var(--color-text-muted)]">
+                            Upcoming local events, every Sunday evening. Unsubscribe anytime.
+                        </span>
+                    </span>
+                </label>
                 <div className="pt-2">
                     <Button
                         type="submit"

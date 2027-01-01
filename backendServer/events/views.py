@@ -1,12 +1,13 @@
+from collections import Counter
 from datetime import timedelta
 
 from django.core.cache import cache
-from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.exceptions import NotFound
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -17,7 +18,6 @@ from ingestion.models import StagedEvent
 
 from . import cache as events_cache
 from .models import Event, Town
-from .serializers import EventSerializer
 
 PAGE_SIZE = 30
 
@@ -34,13 +34,23 @@ def get_towns(request):
     if data is None:
         towns = Town.objects.all().order_by("name")
         data = [{"slug": t.slug, "name": t.name} for t in towns]
-        cache.set(events_cache.TOWNS_CACHE_KEY, data, events_cache.STATIC_TTL)
+        cache.set(events_cache.TOWNS_CACHE_KEY, data, events_cache.SNAPSHOT_TTL)
     return Response(data)
 
 
-def _filtered_events_queryset(request):  # noqa: C901  # query-param filtering; complexity is inherent
+def _parse_aware(value):
+    parsed = parse_datetime(value)
+    if parsed and timezone.is_naive(parsed):
+        return timezone.make_aware(parsed)
+    return parsed
+
+
+def _filtered_events(request):  # noqa: C901  # query-param filtering; complexity is inherent
     """
     Shared window/date filtering for the events list and facet-count endpoints.
+
+    Filters the cached snapshot (see cache.py), so it never queries the database
+    on a warm cache. Returns `(events, is_past_window)`, soonest event first.
 
     Query params (applied in priority order — after/before/include_past override window):
       after        ISO datetime — events on or after this datetime
@@ -54,14 +64,11 @@ def _filtered_events_queryset(request):  # noqa: C901  # query-param filtering; 
       tag          repeatable (?tag=a&tag=b) — AND within the group: an event must
                    carry every requested tag, not just one of them
       town         repeatable (?town=a&town=b) — OR within the group
-
-    Note: does NOT apply `.order_by()` — callers that care about ordering (e.g. get_all's
-    "past" window, which reverses to newest-first) must apply it themselves.
     """
     now = timezone.now()
     ninety_days_out = now + timedelta(days=90)
 
-    events = Event.objects.all()
+    events = events_cache.get_snapshot().events
 
     include_past = request.query_params.get("include_past", "").lower() == "true"
     after_param = request.query_params.get("after")
@@ -72,46 +79,37 @@ def _filtered_events_queryset(request):  # noqa: C901  # query-param filtering; 
     # after/before/include_past are explicit overrides; window applies only when none are set
     if after_param or before_param or include_past:
         if after_param:
-            after_dt = parse_datetime(after_param)
+            after_dt = _parse_aware(after_param)
             if after_dt:
-                events = events.filter(date__gte=after_dt)
+                events = [e for e in events if e.date >= after_dt]
         elif not include_past:
-            events = events.filter(date__gte=now)
+            events = [e for e in events if e.date >= now]
 
         if before_param:
-            before_dt = parse_datetime(before_param)
+            before_dt = _parse_aware(before_param)
             if before_dt:
-                events = events.filter(date__lte=before_dt)
-    else:
-        if window == "past":
-            events = events.filter(date__lt=now)
-            is_past_window = True
-        elif window == "future":
-            events = events.filter(date__gt=ninety_days_out)
-        else:  # 'default' or unset — 90-day cap unless fewer than PAGE_SIZE events exist there
-            qs_90 = events.filter(date__gte=now, date__lte=ninety_days_out)
-            if qs_90.count() >= PAGE_SIZE:
-                events = qs_90
-            else:
-                events = events.filter(date__gte=now)
+                events = [e for e in events if e.date <= before_dt]
+    elif window == "past":
+        events = [e for e in events if e.date < now]
+        is_past_window = True
+    elif window == "future":
+        events = [e for e in events if e.date > ninety_days_out]
+    else:  # 'default' or unset — 90-day cap unless fewer than PAGE_SIZE events exist there
+        events = [e for e in events if e.date >= now]
+        within_90 = [e for e in events if e.date <= ninety_days_out]
+        if len(within_90) >= PAGE_SIZE:
+            events = within_90
 
-    # Multi-tag is AND (an event must carry every selected tag), unlike town
-    # which is OR within its own group. A single `tags__name__in=[...]` filter would
-    # give OR semantics, so each tag gets its own chained `.filter()` call — each one
-    # adds its own join, which is what makes the AND work.
-    #
     # Known mismatch (accepted, not a bug): the sidebar's per-tag facet counts are
     # computed independently per tag, so a 2-tag AND selection can legitimately return
     # fewer events than either individual facet count suggests.
-    tag_param = request.query_params.getlist("tag")
-    for tag_name in tag_param:
-        events = events.filter(tags__name=tag_name)
-    if tag_param:
-        events = events.distinct()
+    tags = set(request.query_params.getlist("tag"))
+    if tags:
+        events = [e for e in events if tags <= e.tags]
 
-    town_param = request.query_params.getlist("town")
-    if town_param:
-        events = events.filter(town__slug__in=town_param)
+    towns = set(request.query_params.getlist("town"))
+    if towns:
+        events = [e for e in events if e.town in towns]
 
     return events, is_past_window
 
@@ -121,22 +119,15 @@ def get_all(request):
     """
     List published events (paginated, page_size=30).
 
-    See `_filtered_events_queryset` for the supported query params.
+    See `_filtered_events` for the supported query params.
     """
-    cache_key = events_cache.events_list_key(request.query_params)
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return Response(cached)
-
-    events, is_past_window = _filtered_events_queryset(request)
-    events = events.order_by("-date") if is_past_window else events.order_by("date")
+    events, is_past_window = _filtered_events(request)
+    if is_past_window:
+        events = events[::-1]
 
     paginator = EventsPagination()
     page = paginator.paginate_queryset(events, request)
-    serializer = EventSerializer(page, many=True)
-    data = paginator.get_paginated_response(serializer.data).data
-    cache.set(cache_key, data, events_cache.EVENTS_LIST_TTL)
-    return Response(data)
+    return paginator.get_paginated_response([e.data for e in page])
 
 
 @api_view(["GET"])
@@ -148,37 +139,20 @@ def get_facets(request):
     frontend sidebar so counts reflect the whole filtered result, not just the
     current page.
     """
-    cache_key = events_cache.events_facets_key(request.query_params)
-    cached = cache.get(cache_key)
-    if cached is not None:
-        return Response(cached)
-
-    events, _is_past_window = _filtered_events_queryset(request)
-
-    town_counts = (
-        events.exclude(town__isnull=True)
-        .values("town__slug")
-        .annotate(n=Count("pk", distinct=True))
+    events, _is_past_window = _filtered_events(request)
+    return Response(
+        {
+            "towns": Counter(e.town for e in events if e.town),
+            "tags": Counter(tag for e in events for tag in e.tags),
+        }
     )
-    tag_counts = (
-        events.exclude(tags__isnull=True)
-        .values("tags__name")
-        .annotate(n=Count("pk", distinct=True))
-    )
-
-    data = {
-        "towns": {row["town__slug"]: row["n"] for row in town_counts if row["town__slug"]},
-        "tags": {row["tags__name"]: row["n"] for row in tag_counts if row["tags__name"]},
-    }
-    cache.set(cache_key, data, events_cache.EVENTS_LIST_TTL)
-    return Response(data)
 
 
 @api_view(["GET", "DELETE"])
 @authentication_classes([BearerTokenAuthentication])
 def get_one(request, event_id):
-    event = get_object_or_404(Event, uuid=event_id)
     if request.method == "DELETE":
+        event = get_object_or_404(Event, uuid=event_id)
         if not getattr(request.user, "is_authenticated", False):
             return Response(
                 {"error": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED
@@ -189,8 +163,10 @@ def get_one(request, event_id):
             )
         event.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
-    serializer = EventSerializer(event)
-    return Response(serializer.data)
+    cached = events_cache.get_snapshot().by_uuid.get(str(event_id))
+    if cached is None:
+        raise NotFound("No Event matches the given query.")
+    return Response(cached.data)
 
 
 def _coerce_price(value):
@@ -327,9 +303,7 @@ def get_my_events(request):
 @authentication_classes([BearerTokenAuthentication])
 @permission_classes([IsAuthenticated])
 def get_my_profile(request):
-    profile = UserProfile.objects.filter(user_id=request.user.id).select_related("user").first()
-    if profile is None:
-        return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
+    profile = UserProfile.for_user(request.user)
     return Response(
         {
             "id": profile.user.id,

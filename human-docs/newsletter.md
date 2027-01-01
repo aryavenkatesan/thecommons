@@ -22,8 +22,8 @@
   account holders (`accounts.UserProfile`) whose digest preference syncs into this same
   `NewsletterSubscriber` row. There's no separate model for the two.
 - The two facts that matter most: (1) a fresh signup gets `email_preference='NEVER'` and **no**
-  `NewsletterSubscriber` row at all, so brand-new users are silently opted out until they change
-  a setting (see Deep Dive §5); and (2) sends are entirely driven by a Postgres-stored
+  `NewsletterSubscriber` row at all, so brand-new users get no digest unless they tick the box on
+  the signup form or change the setting later (see Deep Dive §5); and (2) sends are entirely driven by a Postgres-stored
   `PeriodicTask` schedule that does **not** auto-follow code moves — moving a task without a data
   migration breaks digests silently (Deep Dive §5).
 - Who depends on it: Celery beat fires weekly/monthly with no human in the loop, so failures are
@@ -107,10 +107,11 @@ Three things worth calling out that the diagram can't say on its own:
   the profile's *current* `email_preference`: `WEEKLY`/`MONTHLY` does an `update_or_create` with
   `is_active=True`; `NEVER` does a `filter(email=...).update(is_active=False)`. This is the
   `accounts → newsletter` half of the deliberate coupling described in §5.
-- **A brand-new signup never touches any of these arrows.** Account creation happens in
+- **A brand-new signup touches these arrows only if the person ticks "Send me the weekly
+  digest"**, which makes `useAuth.signup` send `PATCH /auth/me`. Account creation itself happens in
   `theCommonsWeb`'s Better Auth hook (see `auth.md`), which inserts a `UserProfile` row directly
-  with `email_preference` hardcoded to `'NEVER'` — no `NewsletterSubscriber` row is created at
-  signup at all, by any path. See §5 for why this matters.
+  with `email_preference` hardcoded to `'NEVER'` — the hook creates no `NewsletterSubscriber`
+  row. See §5 for why this matters.
 
 ### 2.2 Resolving who gets a digest — the two-source branch
 
@@ -232,6 +233,10 @@ are, when each digest last fired, and what Brevo's own log says happened to rece
 VM healthcheck runs the key/sender part too. This matters because `send_email` returning `True`
 only means Brevo accepted a message; a rejected sender shows up later, in Brevo's log only.
 
+`UserProfile.email_preference` can say `WEEKLY` for someone who isn't on the list. Signups from
+2026-05-13 to 2026-06-06 were stored that way without being asked, and we decided not to add them.
+Only `NewsletterSubscriber` rows get digests.
+
 ### 3. Data model
 
 `newsletter` owns exactly one model, `NewsletterSubscriber` — `email` (unique), `frequency`
@@ -301,8 +306,9 @@ rows created through the Django ORM. The real signup path (`theCommonsWeb`'s Bet
 `events_userprofile` row with a raw SQL `INSERT` that hardcodes `email_preference` to
 `'NEVER'` — and does not touch `NewsletterSubscriber` at all. So a brand-new account holder is
 opted out of digests from the moment they sign up, and stays entirely absent from
-`NewsletterSubscriber` (not merely inactive — no row exists) until they explicitly change their
-preference through `PATCH /auth/me`. This is real doc drift worth flagging on its own: the model
+`NewsletterSubscriber` (not merely inactive — no row exists) unless they tick the
+digest box while signing up, or change their preference later (both go through `PATCH /auth/me`).
+The box starts unticked on purpose. This is real doc drift worth flagging on its own: the model
 field's stated default reads as "new users default to weekly," which is not what happens for any
 account created through the actual signup flow.
 
@@ -336,9 +342,8 @@ frontend surfaces the distinction between "inactive, frequency preserved" and "n
 subscribed" to the user — both are visible only in the API response, not covered here since this
 doc is grounded in `backendServer/`. I also did not find any process that backfills a
 `NewsletterSubscriber` row for an account holder who has never touched `PATCH /auth/me` since
-signup (the comment in `theCommonsWeb/src/lib/auth.ts` calls a missing `UserProfile` row
-"acceptable... may be backfilled," but no backfill job for the newsletter side turned up in
-`backendServer/`) — if one exists outside the backend, it wasn't visible from here. Finally, I
+signup (a missing `UserProfile` row is created on their first profile request, by
+`UserProfile.for_user`, with the digest off). Finally, I
 did not trace what happens on the frontend if `POST /newsletter/subscribe` succeeds but the
 best-effort welcome email fails (`send_newsletter_welcome` swallows the failure and the endpoint
 still returns 201) — whether the subscriber is ever told their manage link didn't arrive.

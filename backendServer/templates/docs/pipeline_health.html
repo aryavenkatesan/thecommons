@@ -1,0 +1,75 @@
+{% extends "admin/base_site.html" %}
+
+{% block title %}Ingestion Health{% endblock %}
+
+{% block content %}
+<style>
+  .health { max-width: 1000px; line-height: 1.55; }
+  .health h1 { font-size: 1.6rem; font-weight: 700; }
+  .health h2 { font-size: 1.15rem; font-weight: 700; margin: 2rem 0 0.5rem; }
+  .health .muted { color: #6b7280; font-size: 0.85rem; }
+  .health .verdict { margin: 1rem 0; padding: 0.8rem 1.1rem; border-left: 4px solid; font-size: 1.05rem; font-weight: 600; }
+  .health .verdict.bad { background: #fef2f2; border-color: #dc2626; color: #991b1b; }
+  .health .verdict.good { background: #f0fdf4; border-color: #16a34a; color: #166534; }
+  .health table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  .health th, .health td { text-align: left; vertical-align: top; padding: 0.55rem 0.7rem; border-bottom: 1px solid rgba(128, 128, 128, 0.3); }
+  .health th { font-weight: 600; }
+  .health td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .health a { text-decoration: underline; }
+  .health .badge { display: inline-block; white-space: nowrap; padding: 0.1rem 0.5rem; border-radius: 3px; font-size: 0.78rem; font-weight: 600; background: #e5e7eb; color: #374151; }
+  .health .badge.error { background: #fee2e2; color: #991b1b; }
+  .health .badge.warn { background: #fef3c7; color: #92400e; }
+  .health .badge.quarantined { background: #ede9fe; color: #5b21b6; }
+  .health .badge.ok { background: #dcfce7; color: #166534; }
+  .health .reason { overflow-wrap: anywhere; }
+</style>
+
+<div class="health">
+  <h1>Ingestion Health</h1>
+  <p class="muted">
+    Counted from the database when you opened this page, {{ report.now|date:"M j, g:i A" }}.
+    Nothing here changes any data.
+  </p>
+
+  {% if not report.active_sources %}
+  <p class="verdict bad">There are no active sources, so no events are being imported.</p>
+  {% elif report.broken_steps or report.broken_sources %}
+  <p class="verdict bad">
+    Needs attention: {{ report.broken_sources }} of {{ report.active_sources }} active sources{% if report.broken_steps %}
+    and {{ report.broken_steps }} pipeline step{{ report.broken_steps|pluralize }}{% endif %}.
+  </p>
+  {% else %}
+  <p class="verdict good">Every source and every step is working.</p>
+  {% endif %}
+  <p>{{ report.upcoming }} upcoming events are live on the site.</p>
+
+  <h2>Steps</h2>
+  <table>
+    {% for step in report.steps %}
+    <tr>
+      <td>{% include "docs/_health_badge.html" with level=step.level %}</td>
+      <td>{{ step.title }}</td>
+      <td class="reason">{{ step.detail }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+
+  <h2>Sources</h2>
+  <table>
+    <tr><th>State</th><th>Source</th><th>What we see</th><th>Last new event</th><th class="num">Upcoming on site</th></tr>
+    {% for source in report.sources %}
+    <tr>
+      <td>{% include "docs/_health_badge.html" with level=source.level %}</td>
+      <td>
+        <a href="{% url 'admin:ingestion_eventsource_change' source.id %}">{{ source.name }}</a><br>
+        <a class="muted" href="{{ source.url }}" target="_blank" rel="noopener noreferrer">open site</a>
+        <a class="muted" href="{% url 'admin:ingestion_sourcerun_changelist' %}?source__id__exact={{ source.id }}">runs</a>
+      </td>
+      <td class="reason">{% if source.summary %}{{ source.summary }}<br><span class="muted">{% endif %}{% for reason in source.reasons %}{{ reason|capfirst }}{% if not forloop.last %}<br>{% endif %}{% empty %}{% if source.level == "ok" %}Working.{% endif %}{% endfor %}{% if source.summary %}</span>{% endif %}</td>
+      <td>{{ source.last_import|date:"M j, Y"|default:"never" }}</td>
+      <td class="num">{{ source.upcoming }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

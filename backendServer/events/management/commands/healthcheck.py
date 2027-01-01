@@ -37,11 +37,17 @@ silently staying tight. A naive "is remaining negative" check would misreport
 a healthy-but-unsynced task as MISSED, so `crontab_grace_seconds()` absorbs
 that plausible persistence lag before declaring MISSED; see
 `_crontab_freshness` for the WARN/FAIL split within that grace window.
+
+`--reuse-db-results` (set by deploy/healthcheck.sh) stops the hourly run from
+waking Neon, which bills per minute awake, 24 times a day: once the database and
+schedule checks all pass, that result is kept in Redis until the next task should
+have fired, for at most DB_RESULTS_MAX_AGE. A missed task is therefore still caught
+by the first hourly run after it was due, and anything short of all-OK is never kept.
 """
 
 import json
 import os
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.core.cache import cache
@@ -95,6 +101,10 @@ CRONTAB_GRACE_BUFFER_SECONDS = 60 * 60
 CRONTAB_GRACE_TIGHT_BUFFER_SECONDS = 5 * 60
 
 
+DB_RESULTS_CACHE_KEY = "healthcheck:db-results"
+DB_RESULTS_MAX_AGE = timedelta(hours=6)
+
+
 def crontab_grace_seconds() -> int:
     """Grace (seconds) allowed between an expected crontab fire time and when
     we declare a task MISSED, absorbing beat's last_run_at persistence lag.
@@ -132,6 +142,9 @@ def _format_timedelta(delta) -> str:
 
 
 class Command(BaseCommand):
+    # When passing schedule results stop being trustworthy; lowered per task.
+    _reusable_until = datetime.max.replace(tzinfo=UTC)
+
     help = (
         "Probe DB, Redis broker, cache, Celery worker, and beat schedules for the VM healthcheck."
     )
@@ -157,15 +170,22 @@ class Command(BaseCommand):
             "Set by deploy/healthcheck.sh; catches dev settings leaking into prod.",
         )
 
+        parser.add_argument(
+            "--reuse-db-results",
+            action="store_true",
+            dest="reuse_db_results",
+            help="Reuse the last all-passing database and schedule results instead of "
+            "querying Postgres, until the next scheduled task is due (see module docstring).",
+        )
+
     def handle(self, *args, **options):
         results: list[tuple[str, str, str]] = []
         results.append(self._check_config(options["require_prod"]))
-        results.append(self._check_db())
+        results.extend(self._database_results(options["reuse_db_results"]))
         results.append(self._check_redis_broker())
         results.append(self._check_cache())
         results.append(self._check_celery_worker(options["celery_timeout"]))
         results.append(self._check_email(options["require_prod"]))
-        results.extend(self._check_periodic_tasks())
 
         if options["as_json"]:
             self.stdout.write(
@@ -200,6 +220,30 @@ class Command(BaseCommand):
         if problems:
             return (FAIL, "config", f"{'; '.join(problems)} [{summary}]")
         return (OK, "config", summary)
+
+    def _database_results(self, reuse: bool) -> list[tuple[str, str, str]]:
+        if reuse:
+            try:
+                kept = cache.get(DB_RESULTS_CACHE_KEY)
+            except Exception:  # noqa: BLE001 — Redis trouble is reported by its own checks
+                kept = None
+            if kept:
+                age = _format_timedelta(timezone.now() - kept["checked_at"])
+                return [(s, n, f"{d} (checked {age} ago)") for s, n, d in kept["results"]]
+
+        checked_at = timezone.now()
+        self._reusable_until = checked_at + DB_RESULTS_MAX_AGE
+        results = [self._check_db(), *self._check_periodic_tasks()]
+
+        if reuse and all(status == OK for status, _, _ in results):
+            seconds = int((self._reusable_until - checked_at).total_seconds())
+            try:
+                cache.set(
+                    DB_RESULTS_CACHE_KEY, {"checked_at": checked_at, "results": results}, seconds
+                )
+            except Exception:  # noqa: BLE001, S110 — not kept, so the next run checks again
+                pass
+        return results
 
     def _check_db(self) -> tuple[str, str, str]:
         try:
@@ -343,6 +387,9 @@ class Command(BaseCommand):
                 f"MISSED — expected fire at {expected_fire.isoformat()}, "
                 f"overdue by {_format_timedelta(overdue)}",
             )
+        self._reusable_until = min(
+            self._reusable_until, expected_fire + timedelta(seconds=crontab_grace_seconds())
+        )
         return (OK, label, f"next expected fire {expected_fire.isoformat()}")
 
     def _window_freshness(self, task, label: str, now) -> tuple[str, str, str]:

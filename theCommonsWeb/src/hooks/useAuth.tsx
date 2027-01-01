@@ -17,6 +17,7 @@ import type {
     UserType,
 } from '../models/authModels';
 import { authClient } from '../lib/auth-client';
+import { updateProfile } from '../services/profileService';
 
 interface AuthContextValue {
     user: AuthUser | null;
@@ -190,6 +191,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const nextSessionUser = data?.user as BaSessionUser | undefined;
         if (!nextSessionUser) throw new Error('Sign-up returned no user');
         const jwt = await fetchJwt();
+        // Must finish before the state updates below: they make the join page
+        // navigate away, which would cancel the request. The account already
+        // exists, so a failure here is logged rather than shown as a failed sign-up.
+        if (payload.weekly_digest) {
+            try {
+                if (!jwt) throw new Error('no token');
+                await updateProfile(jwt, { email_preference: 'WEEKLY' });
+            } catch (err) {
+                console.error('[auth] could not subscribe the new account to the digest', err);
+            }
+        }
         setSessionUser(nextSessionUser);
         setToken(jwt);
         // Seeds the ['profile', jwt] cache and preserves the "signup resolves

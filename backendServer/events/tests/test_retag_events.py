@@ -140,13 +140,12 @@ class RetagEventsCommandTests(TestCase):
         sat_9am = datetime(2026, 8, 8, 9, 0, tzinfo=_ET)
         make_event("Sat morning", town=self.town, date=sat_9am)
 
-        before = cache.get(events_cache.EVENTS_LIST_VERSION_KEY)
+        before = cache.get(events_cache.EVENTS_VERSION_KEY)
         _run_retag()
-        after = cache.get(events_cache.EVENTS_LIST_VERSION_KEY)
+        after = cache.get(events_cache.EVENTS_VERSION_KEY)
 
         self.assertIsNotNone(after)
-        if before is not None:
-            self.assertGreater(after, before)
+        self.assertNotEqual(after, before)
 
 
 @tag("db")

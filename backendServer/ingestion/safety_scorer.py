@@ -1,12 +1,12 @@
-import json
 import logging
 import os
-import time
 
 from django.conf import settings
 from google import genai
 
+from ingestion.health import note_ai_result
 from ingestion.models import StagedEvent
+from ingestion.standardizer import generate_json
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +38,6 @@ Event location: {location}
 def score_event(staged: StagedEvent, prompt_suffix: str = "") -> tuple[float, str]:
     """Call Gemini to score a StagedEvent for problematic content. Returns (score, notes)."""
     client = genai.Client(api_key=settings.GEMINI_API_KEY)
-    models_to_try = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"]
-    max_retries = 3
 
     prompt = SAFETY_PROMPT.format(
         title=staged.title,
@@ -49,36 +47,7 @@ def score_event(staged: StagedEvent, prompt_suffix: str = "") -> tuple[float, st
     if prompt_suffix:
         prompt += f"\n\nADDITIONAL SOURCE-SPECIFIC INSTRUCTIONS:\n{prompt_suffix}\n"
 
-    response = None
-    for model in models_to_try:
-        for attempt in range(max_retries):
-            try:
-                response = client.models.generate_content(model=model, contents=prompt)
-                break
-            except Exception as e:
-                if "503" in str(e) or "UNAVAILABLE" in str(e):
-                    wait = 2**attempt
-                    logger.warning(
-                        f"[{model}] 503 on attempt {attempt + 1}/{max_retries},"
-                        f" retrying in {wait}s..."
-                    )
-                    time.sleep(wait)
-                else:
-                    raise
-        if response is not None:
-            break
-        logger.warning(f"[{model}] exhausted retries, trying next model...")
-
-    if response is None:
-        raise RuntimeError(f"All models failed scoring '{staged.title}'")
-
-    assert response.text is not None, "Gemini returned a response with no text"
-    text = response.text.strip()
-    if text.startswith("```"):
-        text = text.split("\n", 1)[1]
-        text = text.rsplit("```", 1)[0]
-
-    data = json.loads(text)
+    data = generate_json(client, prompt, log_label=staged.title)
     score = max(0.0, min(1.0, float(data["score"])))
     notes = data.get("notes", "")
     return score, notes
@@ -93,7 +62,8 @@ def score_all_unscored(source=None, prompt_suffix=None):
     unscored = StagedEvent.objects.filter(status="pending", safety_score__isnull=True)
     if source:
         unscored = unscored.filter(raw_event__source=source)
-    count = 0
+    count = failed = 0
+    last_error = ""
 
     for staged in unscored:
         try:
@@ -105,6 +75,10 @@ def score_all_unscored(source=None, prompt_suffix=None):
             count += 1
         except Exception as e:
             logger.error(f"Failed to safety-score '{staged.title}': {e}")
+            failed += 1
+            last_error = str(e.__cause__ or e)
 
+    if count or failed:
+        note_ai_result("safety", failed, last_error)
     logger.info(f"Safety-scored {count} events")
     return count

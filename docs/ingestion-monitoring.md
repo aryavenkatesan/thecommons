@@ -1,5 +1,11 @@
 # Ingestion & Broadcast Monitor
 
+> **On the live site, use Admin → Ingestion → Ingestion Health**
+> (`/admin/docs/pipeline-health/`). It reads the live database, needs no setup, and shows
+> each pipeline step and each source with the reason it is or isn't working. The rules live
+> in `backendServer/ingestion/health.py`, shared with the monitor below. The green tick in
+> Event Sources only means a source is switched on.
+
 A dev-only diagnostic dashboard for the ingestion funnel and broadcast queues, plus a
 dry-run probe for a single source. Lives in `devtools/` (`monitoring.py`, `views.py`,
 `templates/devtools/monitor.html`) — see [`ingestion-pipeline.md`](ingestion-pipeline.md)
@@ -137,7 +143,7 @@ still been wrong for anyone diffing against a `prod_readonly` snapshot taken ear
 
 ## Health levels
 
-`source_health()` classifies each source as `inactive`, `ok`, `unknown`, `warn`, or
+`source_health()` (`ingestion/health.py`) classifies each source as `inactive`, `ok`, `unknown`, `warn`, or
 `error`. Three constants drive the rules:
 
 - `_STALE_POLL_MULTIPLIER = 2` — a source is stale once it's gone `2 ×
@@ -223,6 +229,18 @@ ok, per `_HEALTH_RANK`, which is also the table's sort order.
 
 ---
 
+### Rules that catch a run which only looks fine
+
+A run saying `ok` is not enough. These also raise `warn` or `error`:
+
+- the latest `ok` run started over 2 hours ago and never finished (the server killed it);
+- the latest run read the site but found no upcoming events (`no_upcoming_events`);
+- nothing new from the source for 21 days;
+- events waiting over 30 hours for the AI step or the safety check;
+- 5 or more events left out because their town isn't known.
+
+Probe runs are ignored, so a good probe can't hide a failing nightly run.
+
 ## `SourceRun` statuses
 
 `ingestion/models.py:32`. One row per per-source poll attempt, written by
@@ -230,7 +248,7 @@ ok, per `_HEALTH_RANK`, which is also the table's sort order.
 
 | Status | Meaning |
 |---|---|
-| `ok` | Poll attempted and completed without exception. |
+| `ok` | Poll attempted and completed without exception. `items_fetched` is how many upcoming events were read, `items_duplicate` how many we already had. If none were read, `error_message` is `no_upcoming_events`. |
 | `failed` | Something threw inside the poll attempt — `error_class`, `error_message`, and `traceback` are populated. |
 | `refused` | A guard declined to poll — an expected, named condition, not a crash. `error_message` holds the `REFUSAL_*` reason (see below). |
 | `skipped` | The source wasn't due yet (`poll_interval_hours` backoff) — no attempt was made at all. |
@@ -295,7 +313,8 @@ states this caveat directly, not just here: a green probe proves the write path 
 |---|---|
 | `non_public_url` | The source URL failed the SSRF guard (`_validate_url` — blocked host, private/loopback/link-local/reserved IP, or non-http(s) scheme). |
 | `unknown_scraper_key` | `source_type` is `scraper`/`http` but `scraper_key` doesn't resolve via `get_scraper()`. |
-| `empty_fetch` | The HTTP/ICS fetch succeeded but returned an empty body. |
+| `empty_fetch` | Nothing usable came back. The text after it says why, such as `HTTP 403 from …`. |
+| `no_upcoming_events` | The fetch worked but no upcoming event was found in it. The run stays `ok`; Ingestion Health marks it for a look. |
 | `nothing_to_poll` | Probe-only: `source_type` is `direct` or `email` — no fetch step exists for these types (the real poll loop never reaches this because it pre-filters to pollable types; the probe can be pointed at any source row). |
 | `unknown_source_type` | Probe-only: `source_type` doesn't match any of `ics`/`scraper`/`http` (defensive — shouldn't happen given model choices). |
 | `readonly_db_write_dry_run_unavailable` | Probe-only, carried on a `stage`/`write`/`skipped` frame (not a `refused`, since fetch and parse already succeeded) — `db=prod_readonly`, so the write dry-run was skipped rather than attempted. Defined in `devtools/views.py` as `PROBE_WRITE_SKIPPED_READONLY_DB`, not in `ingestion/importers/errors.py`, since it isn't a refusal the real importers can ever hit. |

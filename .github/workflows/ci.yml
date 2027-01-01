@@ -214,6 +214,8 @@ jobs:
           username: ${{ secrets.ORACLE_USER }}
           key: ${{ secrets.ORACLE_SSH_KEY }}
           fingerprint: ${{ steps.fp.outputs.fingerprint }}
+          # A full image rebuild on the VM can take longer than the action's 10m default.
+          command_timeout: 30m
           # Mirrors DEPLOY.md §Deploying Updates. Containers via
           # docker-compose.yml (T6/T7 of the Dockerization suite) replace the
           # old uv-sync + pnpm-build + systemctl-restart flow. Requires the VM

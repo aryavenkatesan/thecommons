@@ -46,7 +46,7 @@ export async function updateProfile(
     token: string,
     patch: Partial<EditableProfileFields> & { email_preference?: EmailPreference; personalize_digest?: boolean; tags?: string[]; user_type?: string },
 ): Promise<UserProfileData> {
-    const res = await fetch(`${API_BASE}/auth/me`, {
+    const res = await fetchWithRetry(`${API_BASE}/auth/me`, {
         method: 'PATCH',
         headers: {
             Authorization: `Bearer ${token}`,

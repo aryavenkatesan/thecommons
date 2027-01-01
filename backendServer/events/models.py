@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import models
+from django.db.models.functions import Now
 
 
 class Tag(models.Model):
@@ -56,7 +57,8 @@ class Event(models.Model):
 
     # Reported to search engines as the page's last-modified time (sitemap.ts).
     # `auto_now` only runs on save(): bulk or tag-only edits must set it themselves.
-    updated_at = models.DateTimeField(auto_now=True)
+    # `db_default` lets the previous release still add events if a deploy is rolled back.
+    updated_at = models.DateTimeField(auto_now=True, db_default=Now())
 
     def __str__(self):
         return self.title
